@@ -1,0 +1,54 @@
+{
+  "name": "live-store-ops",
+  "description": "Live Store & Warehouse Ops: a Fabric App that shows every empty shelf, what it costs, and who is fixing it.",
+  "license": "MIT",
+  "author": "Chandu Narra",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "template": {
+    "name": "universal-app",
+    "displayName": "✨ Use default template",
+    "description": "A lean React + Vite starter that grows into anything. A built-in capability router reads what you ask for, then enables the right Rayfin services, installs the right modules, and activates the right skills — CRUD apps, functions, charts, or Fabric analytics dashboards.",
+    "hidden": true
+  },
+  "scripts": {
+    "dev": "node scripts/guard.mjs dev",
+    "dev:frontend": "npm run -w @rayfin-app/frontend dev",
+    "build": "npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build",
+    "build:fabric": "npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:fabric",
+    "lint": "npm run -w @rayfin-app/frontend lint",
+    "preview": "npm run -w @rayfin-app/frontend preview",
+    "test": "npm run -w @rayfin-app/frontend test",
+    "test:watch": "npm run -w @rayfin-app/frontend test:watch",
+    "typecheck": "tsc -b",
+    "pack:add": "node scripts/scaffold.mjs",
+    "test:template": "node scripts/run-template-tests.mjs",
+    "fabric:check": "node scripts/guard.mjs check",
+    "fabric:dev": "node scripts/guard.mjs dev",
+    "fabric:dry-run": "node scripts/guard.mjs dry-run",
+    "fabric:deploy": "node scripts/guard.mjs deploy",
+    "fabric:db-apply": "node scripts/guard.mjs db-apply",
+    "fabric:status": "node scripts/guard.mjs status",
+    "seed:preview": "node scripts/seed-preview.mjs"
+  },
+  "devDependencies": {
+    "@microsoft/rayfin-cli": "^2.1.0",
+    "@microsoft/rayfin-guide": "^2.1.0",
+    "typescript": "~6.0.2"
+  },
+  "rayfinScriptBases": {
+    "build": "npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build",
+    "build:fabric": "npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:fabric",
+    "typecheck": "tsc -b"
+  },
+  "rayfinPacks": [
+    "data-modeling"
+  ]
+}

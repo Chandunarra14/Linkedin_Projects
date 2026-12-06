@@ -1,0 +1,11 @@
+{
+  "_readme": "Copy to access.json (git-ignored). This list is the single source of truth for who can use the app and as what. It seeds the AppUser table AND is compiled into the server-side access rules, so after editing it run `npm run fabric:db-apply` and reload users in the app.",
+  "storeName": "Northside Market #12",
+  "users": [
+    { "email": "you@contoso.com", "displayName": "Your name", "role": "manager" },
+    { "email": "priya@example.com", "displayName": "Priya", "role": "associate" },
+    { "email": "marcus@example.com", "displayName": "Marcus", "role": "associate" },
+    { "email": "dee@example.com", "displayName": "Dee", "role": "associate" },
+    { "email": "tomas@example.com", "displayName": "Tomás", "role": "associate" }
+  ]
+}

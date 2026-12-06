@@ -1,0 +1,13 @@
+{
+  "_readme": "Copy to target.json and fill in. target.json is git-ignored. Every Fabric command goes through scripts/guard.mjs, which checks this file.",
+  "tenantId": "<your Fabric tenant GUID>",
+  "tenantLabel": "<a name you recognise, e.g. My company>",
+  "accountDomain": "<the email domain you sign in with, e.g. contoso.com>",
+  "workspaceName": "<the Fabric workspace to deploy into>",
+  "itemName": "live-store-ops",
+  "blocked": {
+    "tenantIds": ["<tenant GUIDs that must never be used>"],
+    "emailDomains": ["<email domains that must never be used>"],
+    "workspacePatterns": ["<regexes for workspace names that must never be used>"]
+  }
+}

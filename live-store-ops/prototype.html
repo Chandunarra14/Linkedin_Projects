@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Store & Warehouse Ops</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a store operations product, calm and exact, problems shout and everything else stays quiet
+   IDEA the shelf-edge price tag: white card, black type, yellow tag strip, red only for "empty"
+   PICTURE the live 3D store floor itself, with the task queue beside it
+   COLOUR white ground, ink #14171c, shelf-tag yellow #ffd23f, status red/amber/violet/green
+   TYPE Archivo 800 display + Inter text
+   LAYOUT laptop: store 3D left, task panel right, KPI strip on top; phone: KPIs, 3D, panel stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111317);--ink:light-dark(#14171c,#eef0f3);--sub:light-dark(#5a6270,#a3abb8);--line:light-dark(#e3e6eb,#2a2e36);--card:light-dark(#f6f7f9,#1a1d23);--tag:#ffd23f;--oos:#d7263d;--low:#f08c00;--ph:#7b5cff;--ok:#2f9e6e;--floor:light-dark(#eef0f3,#1b1e24)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(16px,3vw)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-top:22px;padding-bottom:14px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.top h1{font-size:clamp(30px,4vw,44px);font-weight:800}
+.top h1 span{display:inline-block;background:var(--tag);color:#14171c;padding:0 10px;border-radius:4px;margin-left:6px}
+.top p{margin:6px 0 0;color:var(--sub);max-width:62ch}
+.note{font-size:13px;color:var(--sub)}
+</style>
+<header class="wrap top">
+  <div>
+    <h1>Live Store &amp; Warehouse Ops <span>prototype</span></h1>
+    <p>See every empty shelf in your store, know what each one is costing you, and get your team fixing the expensive ones first.</p>
+  </div>
+  <div class="note">Northside Market #12 · sample data, generated for this demo</div>
+</header>
+
+<style>
+.app{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 14px;background:#14171c;color:#fff}
+.bar b{font-family:Archivo,sans-serif;font-size:15px}
+.seg{display:inline-flex;border:1px solid #3a404b;border-radius:8px;overflow:hidden}
+.seg button{background:transparent;border:0;padding:7px 12px;font-size:13px;color:#c9ced6;min-height:36px}
+.seg button[aria-pressed=true]{background:var(--tag);color:#14171c;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.kpi{padding:12px 16px;border-right:1px solid var(--line)}
+.kpi:last-child{border-right:0}
+.kpi small{display:block;font-size:13px;color:var(--sub)}
+.kpi strong{font-family:Archivo,sans-serif;font-size:clamp(22px,2.4vw,30px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi em{font-style:normal;font-size:13px;white-space:nowrap}
+.kpi.hot strong{color:var(--oos)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:620px}
+#stage{position:relative;background:var(--floor);overflow:hidden}
+#stage canvas{display:block;cursor:grab}
+.ov{position:absolute;display:flex;gap:6px;flex-wrap:wrap;z-index:2}
+.ov.tl{top:10px;left:10px}.ov.tr{top:10px;right:10px;justify-content:flex-end}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;min-height:34px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.legend{position:absolute;left:10px;bottom:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100% - 20px);z-index:2}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#tip{position:absolute;pointer-events:none;background:#14171c;color:#fff;font-size:13px;padding:6px 9px;border-radius:6px;display:none;z-index:3;max-width:260px;line-height:1.35}
+.side{border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:11px 6px;font-size:14px;font-weight:600;color:var(--sub);min-height:44px}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--tag)}
+.pane{overflow:auto;flex:1;padding:12px}
+@media(max-width:980px){.main{grid-template-columns:1fr;height:auto}#stage{height:440px}.side{border-left:0;border-top:1px solid var(--line);max-height:560px}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi:nth-child(3){border-right:0}.kpi:nth-child(n+4){border-top:1px solid var(--line)}}
+@media(max-width:600px){#stage{height:360px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-right:1px solid var(--line)!important;border-top:1px solid var(--line)}.kpi:nth-child(2n){border-right:0!important}.kpi:nth-child(-n+2){border-top:0}.legend{font-size:12px;gap:8px}.ov.tr{top:54px;left:10px;justify-content:flex-start}.kpi:last-child{grid-column:1/-1}}
+</style>
+<style>
+.try{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px;padding:0;list-style:none;counter-reset:t}
+.try li{counter-increment:t;display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:10px;padding:10px 12px;font-size:15px}
+.try li::before{content:counter(t);flex:none;width:26px;height:26px;border-radius:50%;background:var(--tag);color:#14171c;font:800 15px/26px Archivo,sans-serif;text-align:center}
+@media(max-width:760px){.try{grid-template-columns:1fr}}
+</style>
+<style>
+.probs{padding-top:6px;padding-bottom:22px}
+.probs h2{font-size:clamp(24px,2.8vw,32px);font-weight:800;margin-bottom:14px}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pb{border-top:4px solid var(--oos);background:var(--card);border-radius:0 0 10px 10px;padding:12px 14px}
+.pb h3{font-size:18px;margin-bottom:4px}
+.pb p{margin:0;font-size:15px;color:var(--sub)}
+.pb p b{color:var(--ink);font-weight:600}
+@media(max-width:900px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pgrid{grid-template-columns:1fr}}
+</style>
+<section class="wrap probs" aria-labelledby="ph">
+  <h2 id="ph">The problems it solves</h2>
+  <div class="pgrid">
+    <div class="pb"><h3>Empty shelves nobody notices</h3><p><b>Fix:</b> every empty shelf shows up live, with what it's costing per day.</p></div>
+    <div class="pb"><h3>Staff fix the wrong things first</h3><p><b>Fix:</b> one list ranked by dollars, on their phone, in the order they walk.</p></div>
+    <div class="pb"><h3>Stock that's only on paper</h3><p><b>Fix:</b> items the system says are there but stopped selling get flagged for a quick check, so reorders don't stop.</p></div>
+    <div class="pb"><h3>Best sellers in bad spots</h3><p><b>Fix:</b> suggests shelf swaps that move best sellers to eye level, with the weekly gain.</p></div>
+    <div class="pb"><h3>Empty backroom, wasted trips</h3><p><b>Fix:</b> if the back is out, the fix turns into a warehouse order automatically.</p></div>
+    <div class="pb"><h3>No view of the floor from the office</h3><p><b>Fix:</b> every shelf and open fix on one screen, with who did what and when.</p></div>
+  </div>
+</section>
+<main class="wrap">
+<ol class="try" aria-label="Try it in 30 seconds">
+  <li><span>Click the top item in <b>Fix first</b>. The store flies to that empty shelf.</span></li>
+  <li><span>Click <b>Restocked</b>. The shelf fills and lost sales drop at the top.</span></li>
+  <li><span>Switch to <b>Associate (Priya)</b> to see what staff see on their phone.</span></li>
+</ol>
+<section class="app" aria-label="Shelf Ops app prototype">
+  <div class="bar">
+    <b>Northside Market #12 · Floor</b>
+    <div class="seg" role="group" aria-label="View as">
+      <button id="roleMgr" aria-pressed="true">Store manager</button>
+      <button id="roleAssoc" aria-pressed="false">Associate (Priya)</button>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="main">
+    <div id="stage">
+      <div class="ov tl" role="group" aria-label="Color shelves by">
+        <button class="chip" data-mode="status" aria-pressed="true">What's empty</button>
+        <button class="chip" data-mode="rev" aria-pressed="false">Best sellers</button>
+        <button class="chip" data-mode="dos" aria-pressed="false">Runs out soon</button>
+      </div>
+      <div class="ov tr">
+        <button class="chip" id="vOver">Overview</button>
+        <button class="chip" id="vTop">From above</button>
+        <button class="chip" id="vPrev" aria-label="Previous aisle">‹</button>
+        <button class="chip" id="vAisle">Walk aisle 1</button>
+        <button class="chip" id="vNext" aria-label="Next aisle">›</button>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div id="tip"></div>
+      <p id="loading" style="position:absolute;inset:0;display:grid;place-items:center;margin:0;color:var(--sub)">Loading the 3D store…</p>
+    </div>
+    <aside class="side">
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <div class="pane" id="pane"></div>
+    </aside>
+  </div>
+</section>
+<p class="note">Drag to turn the store, scroll to zoom. Click any shelf or any item in the list and the store takes you there. Everything you click changes the store live. Sample data; <button id="reset" class="chip" style="min-height:30px;padding:3px 8px">reset demo</button></p>
+</main>
+
+<style>
+.q{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--bg);cursor:pointer}
+.q:hover{border-color:var(--sub)}
+.q.sel{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--tag)}
+.q .r1{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.q .nm{font-weight:600;font-size:14px}
+.q .money{font-family:Archivo,sans-serif;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.q .r2{font-size:13px;color:var(--sub);margin-top:2px}
+.q .r3{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.b{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:6px 10px;font-size:13px;min-height:34px}
+.b.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 7px;border-radius:99px;color:#fff;white-space:nowrap}
+.p-oos{background:var(--oos)}.p-low{background:var(--low)}.p-phantom{background:var(--ph)}.p-ok{background:var(--ok)}.p-order{background:#4b5563}
+.who{font-size:12px;color:var(--sub)}
+.sub{font-size:13px;color:var(--sub);margin:0 0 10px}
+.det h3{font-size:20px;margin:6px 0 2px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.grid2 div{background:var(--card);border-radius:8px;padding:8px 10px}
+.grid2 small{display:block;font-size:12px;color:var(--sub)}
+.grid2 b{font-variant-numeric:tabular-nums}
+.meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:4px 0 2px}
+.meter i{display:block;height:100%}
+.empty{color:var(--sub);font-size:14px;padding:20px 4px}
+.big .b{min-height:44px;font-size:15px;padding:8px 14px}
+</style>
+
+<style>
+.band{padding:clamp(36px,5vw,64px) 0}
+.band h2{font-size:clamp(28px,3.4vw,40px);font-weight:800;max-width:24ch}
+.band .lede{color:var(--sub);max-width:62ch;margin:10px 0 24px;font-size:17px}
+.wins{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.win{border-top:4px solid var(--tag);padding:14px 2px 4px}
+.win h3{font-size:21px;margin-bottom:6px}
+.win p{margin:0;color:var(--sub)}
+.dark{background:#14171c;color:#eef0f3}
+.dark .lede{color:#a3abb8}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:6px 0 26px;padding:0;list-style:none;counter-reset:h}
+.how li{counter-increment:h;background:#1b1f26;border:1px solid #2f343d;border-radius:12px;padding:18px}
+.how li::before{content:counter(h);display:block;font:800 40px/1 Archivo,sans-serif;color:var(--tag);margin-bottom:10px}
+.how b{display:block;font-family:Archivo,sans-serif;font-size:20px;margin-bottom:4px}
+.how span{color:#c3c9d2}
+.cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;border-top:1px solid #2f343d;padding-top:22px}
+.cta p{margin:0;max-width:60ch;color:#c3c9d2}
+.cta strong{display:block;color:#fff;font:800 22px/1.2 Archivo,sans-serif;margin-bottom:4px}
+.cta .who2{background:var(--tag);color:#14171c;font-weight:700;padding:10px 16px;border-radius:8px}
+@media(max-width:760px){.how{grid-template-columns:1fr}}
+</style>
+<section class="band dark">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="lede">Three steps, using data your store already has.</p>
+    <ol class="how">
+      <li><b>Connect</b><span>Plug in the sales and inventory data from your point-of-sale and stock systems.</span></li>
+      <li><b>See</b><span>The app draws your store and marks every problem, ranked by how much money it's costing.</span></li>
+      <li><b>Fix</b><span>Staff get their list on their phone, tap done, and the store updates for everyone.</span></li>
+    </ol>
+    <div class="cta">
+      <p><strong>Want to see it with your store's data?</strong>Runs on Microsoft Fabric inside your own Microsoft account, and your team signs in with the work login they already use.</p>
+      <span class="who2">Chandu Narra · Sriniworks</span>
+    </div>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// ---------- sample data ----------
+let seed = 20261206;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = v => "$" + Math.round(v).toLocaleString("en-US");
+
+const DEPTS = [
+  ["Bakery", .9, 2.5, 6, ["Sandwich Bread","Bagels","Tortillas","Muffins","Croissants","Dinner Rolls","Pita","Brioche Buns"]],
+  ["Breakfast", 1, 3, 8, ["Oat Cereal","Granola","Instant Oatmeal","Pancake Mix","Maple Syrup","Peanut Butter","Strawberry Jam","Honey"]],
+  ["Pantry", .8, 1, 4.5, ["Canned Tomatoes","Black Beans","Chicken Broth","Tuna","Chickpeas","Tomato Soup","Coconut Milk","Jasmine Rice"]],
+  ["Snacks", 1.45, 2.5, 6.5, ["Potato Chips","Tortilla Chips","Pretzels","Popcorn","Crackers","Cookies","Granola Bars","Mixed Nuts"]],
+  ["Beverages", 1.5, 1.5, 9, ["Sparkling Water","Cola 12 pk","Orange Juice","Cold Brew","Sports Drink","Iced Tea","Energy Drink","Kombucha"]],
+  ["Dairy", 1.35, 2, 7, ["Whole Milk","Oat Milk","Greek Yogurt","Cheddar","Butter","Eggs 12 ct","Cream Cheese","Mozzarella"]],
+  ["Frozen", 1.1, 3, 9, ["Frozen Pizza","Ice Cream","Frozen Veggies","Waffles","Chicken Nuggets","Burritos","Fries","Dumplings"]],
+  ["Household", .7, 3.5, 18, ["Paper Towels","Toilet Paper","Dish Soap","Laundry Pods","Trash Bags","Sponges","Cleaner Spray","Foil"]],
+  ["Personal Care", .65, 3, 12, ["Shampoo","Conditioner","Body Wash","Toothpaste","Deodorant","Hand Soap","Lotion","Razors"]],
+  ["Baby & Pet", .6, 4, 32, ["Diapers","Baby Wipes","Baby Food","Dog Food","Cat Food","Cat Litter","Dog Treats","Formula"]]
+];
+const BRANDS = ["Northside","Greenfield","Harbor & Co","Sunny Acres","Bluepeak","Maple Lane","Crisp Valley","Riverbend"];
+const LL = {1:.55,2:.85,3:1.45,4:1.2,5:.6};
+const LVL = {1:"Bottom",2:"Lower",3:"Eye level",4:"Reach",5:"Top"};
+const NA = DEPTS.length, NB = 10, NL = 5;
+
+function makeSlots() {
+  seed = 20261206;
+  const out = [];
+  DEPTS.forEach(([dept, lift, lo, hi, items], a) => {
+    for (let side = 0; side < 2; side++) for (let bay = 1; bay <= NB; bay++) for (let level = 1; level <= NL; level++) {
+      const bl = bay === 1 || bay === NB ? 1.3 : 1;
+      const price = +(lo + rnd() * (hi - lo)).toFixed(2);
+      const avg = +(3.1 * lift * LL[level] * bl * Math.exp(gauss() * .45) * Math.pow(6 / price, .3)).toFixed(2);
+      const cap = [24, 30, 36, 48][Math.floor(rnd() * 4)];
+      const item = items[(bay + side * 3 + level) % items.length];
+      out.push({ i: out.length, id: `A${String(a + 1).padStart(2, "0")}-${side ? "R" : "L"}-${String(bay).padStart(2, "0")}-${level}`,
+        aisle: a + 1, side, bay, level, dept, name: `${BRANDS[Math.floor(rnd() * BRANDS.length)]} ${item}`,
+        price, avg, cap, on: Math.round(cap * (.3 + rnd() * .65)), back: Math.floor(rnd() * 40), phantom: false });
+    }
+  });
+  const byVel = [...out].sort((x, y) => y.avg * y.price - x.avg * x.price);
+  byVel.slice(0, 160).forEach(s => { const r = rnd(); if (r < .3) { s.on = 0; if (rnd() < .3) s.back = 0; } else if (r < .5) s.on = 1 + Math.floor(rnd() * 3); });
+  out.forEach(s => { if (rnd() < .02) s.on = 0; });
+  let ph = 0;
+  byVel.slice(20, 120).forEach(s => { if (ph < 7 && s.on > 3 && rnd() < .12) { s.phantom = true; ph++; } });
+  out.forEach(s => s.rev = s.avg * s.price * 90 * (.85 + rnd() * .3));
+  return out;
+}
+const status = s => s.phantom ? "phantom" : s.on === 0 ? "oos" : (s.on / Math.max(s.avg, .01) < 1.5 || s.on / s.cap < .2) ? "low" : "ok";
+const risk = s => { const st = status(s); return st === "oos" || st === "phantom" ? s.avg * s.price : st === "low" ? s.avg * s.price * .5 : 0; };
+const ST = { oos: "Empty", low: "Running low", phantom: "Needs a check", ok: "Stocked", order: "Ordered from warehouse" };
+const PEOPLE = ["Priya", "Marcus", "Dee", "Tomás"];
+
+let slots, tasks, tid, done, won = 0, mode = "status", tab = "queue", role = "mgr", sel = [], planned = new Set();
+function resetState() {
+  slots = makeSlots(); tasks = []; tid = 1; done = 0; won = 0; sel = []; planned = new Set();
+  syncTasks();
+  tasks.slice(0, 9).forEach((t, k) => t.who = PEOPLE[k % 3]);
+}
+function syncTasks() {
+  slots.forEach(s => {
+    const st = status(s);
+    if (st === "ok") return;
+    if (tasks.some(t => t.slot === s.i && t.state === "open")) return;
+    tasks.push({ id: tid++, slot: s.i, type: st === "phantom" ? "count" : "restock", who: null, state: "open" });
+  });
+  tasks.sort((x, y) => (y.state === "open") - (x.state === "open") || risk(slots[y.slot]) - risk(slots[x.slot]));
+}
+
+// ---------- 3D ----------
+const stage = document.getElementById("stage"), tip = document.getElementById("tip");
+const BAY_W = 1.2, LEVEL_H = .44, BASE_H = .2, DEPTH = .55, WALK = 2.3, PITCH = WALK + 2 * DEPTH, FAC = 4;
+const LEN = NB * BAY_W, HGT = BASE_H + NL * LEVEL_H + .08;
+const ax = a => (a - 1) * PITCH;
+const gx = s => ax(s.aisle) + (s.side ? 1 : -1) * (WALK / 2 + DEPTH / 2);
+const fd = side => side ? -1 : 1;
+const zOf = bay => LEN / 2 - (bay - .5) * BAY_W;
+const CX = ax(NA) / 2 + ax(1) / 2, W = (NA - 1) * PITCH + 2 * (WALK / 2 + DEPTH);
+
+let renderer, scene, camera, controls, prod, boards, facSlot = [], hoverBox, selGroup, needs = true, tween = null, aisleCur = 0;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function init3D() {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  stage.prepend(renderer.domElement);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(getComputedStyle(stage).backgroundColor);
+  camera = new THREE.PerspectiveCamera(42, 1, .1, 400);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa3b0, .8));
+  const sun = new THREE.DirectionalLight(0xffffff, .65);
+  sun.position.set(CX + 14, 30, 18); sun.target.position.set(CX, 0, 0); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 90 });
+  scene.add(sun, sun.target);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 16, LEN + 22), new THREE.MeshStandardMaterial({ color: 0xe4e8ee, roughness: .95 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(CX, 0, -2); floor.receiveShadow = true; scene.add(floor);
+
+  // backroom wall + sign
+  const br = new THREE.Mesh(new THREE.BoxGeometry(W + 4, 2.6, .3), new THREE.MeshStandardMaterial({ color: 0x9aa3b0, roughness: .8 }));
+  br.position.set(CX, 1.3, -LEN / 2 - 4); br.castShadow = br.receiveShadow = true; scene.add(br);
+  const bsign = sign("B", "Backroom · doors to dock", "#14171c", "#ffd23f"); bsign.position.set(CX, 3.4, -LEN / 2 - 3.8); bsign.scale.set(5.2, 1.3, 1); scene.add(bsign);
+
+  const fm = new THREE.MeshStandardMaterial({ color: 0xaeb6c2, roughness: .6, metalness: .2 });
+  const bm = new THREE.MeshStandardMaterial({ color: 0x6b7482, roughness: .8 });
+  const NG = NA * 2, m4 = new THREE.Matrix4();
+  const backs = new THREE.InstancedMesh(new THREE.BoxGeometry(.05, HGT, LEN), fm, NG);
+  const kicks = new THREE.InstancedMesh(new THREE.BoxGeometry(DEPTH, BASE_H, LEN), bm, NG);
+  const ups = new THREE.InstancedMesh(new THREE.BoxGeometry(DEPTH, HGT, .05), fm, NG * (NB + 1));
+  let g = 0, u = 0;
+  for (let a = 1; a <= NA; a++) for (let side = 0; side < 2; side++) {
+    const x = gx({ aisle: a, side });
+    backs.setMatrixAt(g, m4.makeTranslation(x - fd(side) * (DEPTH / 2 - .025), HGT / 2, 0));
+    kicks.setMatrixAt(g, m4.makeTranslation(x, BASE_H / 2, 0)); g++;
+    for (let b = 0; b <= NB; b++) ups.setMatrixAt(u++, m4.makeTranslation(x, HGT / 2, LEN / 2 - b * BAY_W));
+  }
+  [backs, kicks, ups].forEach(m => { m.castShadow = m.receiveShadow = true; scene.add(m); });
+
+  boards = new THREE.InstancedMesh(new THREE.BoxGeometry(DEPTH - .04, .035, BAY_W - .06), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .7 }), slots.length);
+  boards.receiveShadow = true;
+  prod = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .55 }), slots.length * FAC);
+  prod.castShadow = prod.receiveShadow = true;
+  scene.add(boards, prod);
+  selGroup = new THREE.Group(); scene.add(selGroup);
+  placeAll();
+
+  for (let a = 1; a <= NA; a++) { const sp = sign(String(a), DEPTS[a - 1][0]); sp.position.set(ax(a), HGT + .85, LEN / 2 + .3); scene.add(sp); }
+
+  hoverBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0x14171c, depthTest: false }));
+  hoverBox.renderOrder = 9; hoverBox.visible = false; scene.add(hoverBox);
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = .12; controls.maxPolarAngle = Math.PI / 2 - .05;
+  controls.minDistance = 2; controls.maxDistance = 90;
+  controls.addEventListener("change", () => needs = true);
+
+  new ResizeObserver(() => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); needs = true; }).observe(stage);
+  setPose(fitPose(new THREE.Vector3(.55, .8, .75)));
+  bindPointer();
+  const loop = () => {
+    requestAnimationFrame(loop);
+    const moved = controls.update();
+    if (tween) stepTween();
+    if (needs || moved || tween) { needs = false; renderer.render(scene, camera); }
+  };
+  loop();
+  document.getElementById("loading").remove();
+}
+function sign(num, text, bg = "#14171c", dot = "#ffd23f") {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 150;
+  const x = c.getContext("2d");
+  x.fillStyle = bg; x.beginPath(); x.moveTo(24, 0); x.arcTo(512, 0, 512, 150, 24); x.arcTo(512, 150, 0, 150, 24); x.arcTo(0, 150, 0, 0, 24); x.arcTo(0, 0, 512, 0, 24); x.fill();
+  x.fillStyle = dot; x.beginPath(); x.arc(76, 75, 50, 0, 7); x.fill();
+  x.fillStyle = "#14171c"; x.font = "800 58px Archivo, Arial"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(num, 76, 78);
+  x.fillStyle = "#fff"; x.textAlign = "left"; let fs = 50; x.font = `700 ${fs}px Archivo, Arial`;
+  while (x.measureText(text).width > 370 && fs > 26) { fs -= 2; x.font = `700 ${fs}px Archivo, Arial`; }
+  x.fillText(text, 142, 78);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
+  sp.scale.set(3.4, 1, 1); return sp;
+}
+function slotBox(s) {
+  const top = BASE_H + (s.level - 1) * LEVEL_H + .035;
+  return { c: new THREE.Vector3(gx(s), top + (LEVEL_H - .07) / 2, zOf(s.bay)), s: new THREE.Vector3(DEPTH, LEVEL_H - .05, BAY_W - .06) };
+}
+function placeAll() {
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  const fw = (BAY_W - .1) / FAC;
+  let fi = 0;
+  slots.forEach((s, i) => {
+    const x = gx(s), z = zOf(s.bay), by = BASE_H + (s.level - 1) * LEVEL_H + .0175;
+    boards.setMatrixAt(i, m4.makeTranslation(x, by, z));
+    const fill = s.on / s.cap, shown = s.on <= 0 ? 0 : Math.max(1, Math.round(Math.min(1, fill) * FAC));
+    const h = (LEVEL_H - .07) * (.62 + .3 * ((s.i * 37 % 10) / 10)), d = (DEPTH - .1) * .85;
+    for (let f = 0; f < FAC; f++) {
+      const vis = f < shown;
+      p.set(x + fd(s.side) * ((DEPTH - .04) / 2 - d / 2), by + .0175 + h / 2, z - fd(s.side) * (-(BAY_W - .1) / 2 + fw * (f + .5)));
+      sc.set(vis ? d : 1e-4, vis ? h : 1e-4, vis ? fw * .88 : 1e-4);
+      prod.setMatrixAt(fi, m4.compose(p, q, sc)); facSlot[fi] = i; fi++;
+    }
+  });
+  boards.instanceMatrix.needsUpdate = prod.instanceMatrix.needsUpdate = true;
+  paint();
+}
+function colorOf(s, ranks) {
+  const st = status(s);
+  if (mode === "status") return { oos: "#d7263d", low: "#f08c00", phantom: "#7b5cff", ok: "#5fae86" }[st];
+  if (mode === "dos") { const d = s.on / Math.max(s.avg, .01); return s.on === 0 ? "#d7263d" : d < 2 ? "#f08c00" : d < 6 ? "#f6c445" : "#2f9e6e"; }
+  const t = ranks.get(s.i), lo = new THREE.Color("#e4572e"), mi = new THREE.Color("#f6c445"), hi = new THREE.Color("#2f9e6e");
+  return "#" + (t < .5 ? lo.lerp(mi, t * 2) : mi.lerp(hi, (t - .5) * 2)).getHexString();
+}
+function paint() {
+  const order = [...slots].sort((a, b) => a.rev - b.rev), ranks = new Map(order.map((s, k) => [s.i, k / (order.length - 1)]));
+  const c = new THREE.Color(), dim = new THREE.Color("#dfe3e8"), selSet = new Set(sel);
+  const cols = slots.map(s => { const col = new THREE.Color(colorOf(s, ranks)); if (sel.length && !selSet.has(s.i)) col.lerp(dim, .55); return col; });
+  for (let fi = 0; fi < facSlot.length; fi++) prod.setColorAt(fi, cols[facSlot[fi]]);
+  slots.forEach((s, i) => { c.set(s.on === 0 ? "#d7263d" : "#d3d8df"); boards.setColorAt(i, c); });
+  prod.instanceColor.needsUpdate = boards.instanceColor.needsUpdate = true;
+  selGroup.clear();
+  sel.forEach(i => {
+    const b = slotBox(slots[i]);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(b.s.x + .08, b.s.y + .08, b.s.z + .08), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .35, depthWrite: false }));
+    m.position.copy(b.c); selGroup.add(m);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x14171c, depthTest: false }));
+    e.position.copy(b.c); e.renderOrder = 10; selGroup.add(e);
+  });
+  needs = true;
+  legend();
+}
+function legend() {
+  const L = mode === "status" ? [["#d7263d", "Empty"], ["#f08c00", "Running low"], ["#7b5cff", "Needs a check"], ["#5fae86", "Stocked"]]
+    : mode === "dos" ? [["#d7263d", "Empty now"], ["#f08c00", "Empty within 2 days"], ["#f6c445", "Within a week"], ["#2f9e6e", "Plenty"]]
+    : [["#e4572e", "Slow sellers"], ["#f6c445", "Average"], ["#2f9e6e", "Best sellers"]];
+  document.getElementById("legend").innerHTML = L.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("") + `<span style="color:var(--sub)">Gaps = empty space on the shelf</span>`;
+}
+function pick(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  const v = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  const ray = new THREE.Raycaster(); ray.setFromCamera(v, camera);
+  const h = ray.intersectObjects([prod, boards], false)[0];
+  if (!h) return -1;
+  return h.object === prod ? facSlot[h.instanceId] : h.instanceId;
+}
+function bindPointer() {
+  const el = renderer.domElement; let down = null, last = -2;
+  el.addEventListener("pointermove", e => {
+    if (e.buttons) { tip.style.display = "none"; return; }
+    const i = pick(e);
+    el.style.cursor = i >= 0 ? "pointer" : "grab";
+    if (i >= 0) {
+      const s = slots[i], b = slotBox(s), r = stage.getBoundingClientRect();
+      if (i !== last) { hoverBox.position.copy(b.c); hoverBox.scale.copy(b.s); hoverBox.visible = true; needs = true; }
+      tip.innerHTML = `<b>${esc(s.name)}</b><br>${esc(ST[status(s)])} · ${s.on} of ${s.cap} on shelf<br>${s.back} in the backroom`;
+      tip.style.display = "block";
+      tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 230) + "px";
+      tip.style.top = Math.min(e.clientY - r.top + 14, r.height - 80) + "px";
+    } else if (last >= 0) { hoverBox.visible = false; tip.style.display = "none"; needs = true; }
+    last = i;
+  });
+  el.addEventListener("pointerleave", () => { hoverBox.visible = false; tip.style.display = "none"; needs = true; last = -2; });
+  el.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
+  el.addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    const i = pick(e);
+    if (i >= 0) { sel = [i]; tab = "shelf"; } else { sel = []; }
+    paint(); renderUI();
+  });
+}
+// camera
+function fitPose(dir) {
+  const tg = new THREE.Vector3(CX, HGT * .3, -1), d = dir.clone().normalize(), up = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(up, d).normalize(); if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+  const cu = new THREE.Vector3().crossVectors(d, right).normalize();
+  const vh = THREE.MathUtils.degToRad(camera.fov / 2), hh = Math.atan(Math.tan(vh) * (camera.aspect || 1.6));
+  let dist = 1;
+  for (const sx of [-1, 1]) for (const sy of [0, 1]) for (const sz of [-1, 1]) {
+    const c = new THREE.Vector3(CX + sx * W / 2, sy * (HGT + 1.2), sz < 0 ? -LEN / 2 - 4.2 : LEN / 2 + .6).sub(tg);
+    dist = Math.max(dist, Math.max(Math.abs(c.dot(right)) / Math.tan(hh), Math.abs(c.dot(cu)) / Math.tan(vh)) + c.dot(d));
+  }
+  return { pos: tg.clone().addScaledVector(d, dist * .9), tg };
+}
+function setPose(p) { camera.position.copy(p.pos); controls.target.copy(p.tg); controls.update(); needs = true; }
+function fly(p) { tween = { a: camera.position.clone(), at: controls.target.clone(), p, t0: performance.now() }; }
+function stepTween() {
+  let t = Math.min(1, (performance.now() - tween.t0) / 750); t = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+  camera.position.lerpVectors(tween.a, tween.p.pos, t); controls.target.lerpVectors(tween.at, tween.p.tg, t);
+  if (t >= 1) tween = null;
+}
+function flyToSlot(i) {
+  const s = slots[i], b = slotBox(s), x = ax(s.aisle) + fd(s.side) * .95;
+  fly({ pos: new THREE.Vector3(x, 2.1, b.c.z + 2.8), tg: b.c.clone() });
+}
+function walk(step) {
+  aisleCur = (aisleCur + step + NA) % NA;
+  document.getElementById("vAisle").textContent = `Walk aisle ${aisleCur + 1}`;
+  const x = ax(aisleCur + 1);
+  fly({ pos: new THREE.Vector3(x, 1.75, LEN / 2 + 3.4), tg: new THREE.Vector3(x, 1.05, -LEN / 2) });
+}
+
+// ---------- UI ----------
+const kpiEl = document.getElementById("kpis"), tabsEl = document.getElementById("tabs"), pane = document.getElementById("pane");
+function kpis() {
+  const oos = slots.filter(s => s.on === 0), lost = oos.reduce((t, s) => t + s.avg * s.price, 0);
+  const open = tasks.filter(t => t.state === "open").length, ph = slots.filter(s => s.phantom).length;
+  const avail = 1 - oos.length / slots.length;
+  kpiEl.innerHTML = [
+    ["Shelves stocked", (avail * 100).toFixed(1) + "%", `of ${slots.length.toLocaleString()} shelves`],
+    ["Empty shelves", oos.length, "right now", "hot"],
+    ["Sales lost per day", money(lost), `about $${Math.round(lost * 30 / 1000)}K a month`, "hot"],
+    ["Fixes waiting", open, won ? `${money(won)}/day won back` : "ranked by dollars"],
+    ["Stock to double-check", ph, "system says yes, shelf says no"]
+  ].map(([l, v, sub, c]) => `<div class="kpi ${c || ""}"><small>${l}</small><strong>${v}</strong><br><em>${sub}</em></div>`).join("");
+}
+function taskCard(t, big) {
+  const s = slots[t.slot], st = t.state === "ordered" ? "order" : status(s), r = risk(s);
+  const act = t.state !== "open" ? `<span class="who">${t.state === "ordered" ? "Waiting on warehouse delivery" : "Done"}</span>`
+    : t.type === "count"
+      ? `<button class="b pri" data-act="count" data-t="${t.id}">Checked: it's empty</button><button class="b" data-act="countok" data-t="${t.id}">Checked: it's there</button>`
+      : `<button class="b pri" data-act="done" data-t="${t.id}">${s.back > 0 ? "Restocked" : "Order from warehouse"}</button>${role === "mgr" ? `<button class="b" data-act="assign" data-t="${t.id}">${t.who ? "Reassign" : "Assign"}</button>` : ""}`;
+  return `<div class="q ${sel.includes(t.slot) ? "sel" : ""}" data-slot="${t.slot}">
+    <div class="r1"><span class="nm">${esc(s.name)}</span><span class="money">${r ? money(r) + "/day" : ""}</span></div>
+    <div class="r2"><span class="pill p-${st}">${ST[st]}</span> Aisle ${s.aisle} ${esc(s.dept)} · ${LVL[s.level]} · ${s.back ? s.back + " in back" : "none in back"}</div>
+    <div class="r3 ${big ? "big" : ""}">${act}${role === "mgr" && t.who ? `<span class="who">· ${esc(t.who)}</span>` : ""}</div></div>`;
+}
+function renderUI() {
+  kpis();
+  const T = role === "mgr" ? [["queue", "Fix first"], ["shelf", "Shelf"], ["slot", "Better spots"]] : [["mine", "My list"], ["shelf", "Shelf"]];
+  if (!T.some(x => x[0] === tab)) tab = T[0][0];
+  tabsEl.innerHTML = T.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" data-tab="${k}">${l}</button>`).join("");
+  if (tab === "queue") {
+    const open = tasks.filter(t => t.state === "open"), rest = tasks.filter(t => t.state !== "open").slice(-5).reverse();
+    pane.innerHTML = `<p class="sub">${open.length} fixes, most expensive first. Click one to see the shelf.</p>` +
+      open.slice(0, 40).map(t => taskCard(t)).join("") + (rest.length ? `<p class="sub" style="margin-top:14px">Just fixed</p>` + rest.map(t => taskCard(t)).join("") : "");
+  } else if (tab === "mine") {
+    const mine = tasks.filter(t => t.state === "open" && t.who === "Priya").sort((a, b) => slots[a.slot].aisle - slots[b.slot].aisle || slots[a.slot].bay - slots[b.slot].bay);
+    pane.innerHTML = `<p class="sub">Priya's list on her phone, in the order she walks the store.</p>` +
+      (mine.length ? mine.map(t => taskCard(t, true)).join("") : `<p class="empty">All done. New fixes show up here when the manager assigns them.</p>`);
+  } else if (tab === "shelf") {
+    pane.innerHTML = sel.length === 1 ? shelfDetail(slots[sel[0]]) : `<p class="empty">Click any shelf in the store to see what's on it and what to do.</p>`;
+  } else {
+    const sug = slotting();
+    pane.innerHTML = `<p class="sub">Shoppers buy more of what sits at eye level. These are best sellers stuck low or high, and slow sellers taking the best spot in the same aisle. Swap them for the extra sales shown.</p>` +
+      sug.map((g, k) => `<div class="q ${sel.includes(g.f.i) ? "sel" : ""}" data-pair="${k}">
+        <div class="r1"><span class="nm">Aisle ${g.f.aisle} ${esc(g.f.dept)}</span><span class="money">+${money(g.gain)}/wk</span></div>
+        <div class="r2">Move to eye level: <b>${esc(g.f.name)}</b> (${LVL[g.f.level]}, ${g.f.avg.toFixed(1)}/day)<br>Move down: <b>${esc(g.s.name)}</b> (${LVL[g.s.level]}, ${g.s.avg.toFixed(1)}/day)</div>
+        <div class="r3">${planned.has(g.key) ? `<span class="pill p-ok">Planned for Monday</span>` : `<button class="b pri" data-act="plan" data-k="${esc(g.key)}">Plan this swap</button>`}</div></div>`).join("");
+  }
+}
+function shelfDetail(s) {
+  const st = status(s), t = tasks.find(x => x.slot === s.i && x.state === "open"), d = s.on / Math.max(s.avg, .01);
+  const col = { oos: "var(--oos)", low: "var(--low)", phantom: "var(--ph)", ok: "var(--ok)" }[st];
+  return `<div class="det"><span class="pill p-${st}">${ST[st]}</span><h3>${esc(s.name)}</h3>
+    <p class="sub">${esc(s.id)} · Aisle ${s.aisle} ${esc(s.dept)} · bay ${s.bay} · ${LVL[s.level]} · $${s.price.toFixed(2)}</p>
+    <small class="who">On shelf ${s.on} of ${s.cap}</small><div class="meter"><i style="width:${Math.min(100, s.on / s.cap * 100)}%;background:${col}"></i></div>
+    <div class="grid2"><div><small>Sells per day</small><b>${s.avg.toFixed(1)} units</b></div><div><small>Runs out in</small><b>${s.on ? d.toFixed(1) + " days" : "Empty now"}</b></div>
+    <div><small>In the backroom</small><b>${s.back} units</b></div><div><small>Sales, last 90 days</small><b>${money(s.rev)}</b></div></div>
+    ${s.phantom ? `<p class="sub">The system says ${s.on} are here, but this item usually sells ${s.avg.toFixed(1)} a day and hasn't sold in 3 days. It's probably empty, and the system won't reorder it until someone checks.</p>` : ""}
+    <div class="r3 big" style="display:flex;gap:8px;flex-wrap:wrap">
+      ${t ? (t.type === "count" ? `<button class="b pri" data-act="count" data-t="${t.id}">Checked: it's empty</button><button class="b" data-act="countok" data-t="${t.id}">Checked: it's there</button>`
+            : `<button class="b pri" data-act="done" data-t="${t.id}">${s.back > 0 ? "Mark restocked" : "Order from warehouse"}</button>`)
+          : `<button class="b" data-act="flag" data-s="${s.i}">Shelf looks empty? Ask for a check</button>`}
+    </div>${t && t.who ? `<p class="who" style="margin-top:8px">Assigned to ${esc(t.who)}</p>` : ""}</div>`;
+}
+function slotting() {
+  const out = [];
+  for (let a = 1; a <= NA; a++) {
+    const A = slots.filter(s => s.aisle === a);
+    const slow = A.filter(s => s.level === 3 || s.level === 4).sort((x, y) => x.avg * x.price - y.avg * y.price)[0];
+    const fast = A.filter(s => s.level === 1 || s.level === 5).sort((x, y) => y.avg * y.price - x.avg * x.price)[0];
+    if (!slow || !fast || fast.avg * fast.price < 2 * slow.avg * slow.price) continue;
+    const gain = 7 * (fast.avg * fast.price * (LL[slow.level] / LL[fast.level] - 1) - slow.avg * slow.price * (1 - LL[fast.level] / LL[slow.level]));
+    if (gain > 0) out.push({ f: fast, s: slow, gain, key: fast.id + "|" + slow.id });
+  }
+  return out.sort((x, y) => y.gain - x.gain);
+}
+
+// ---------- actions ----------
+function act(kind, el) {
+  const t = tasks.find(x => x.id === +el.dataset.t);
+  if (kind === "done") {
+    const s = slots[t.slot];
+    if (s.back > 0) { won += risk(s); const mv = Math.min(s.back, s.cap - s.on); s.on += mv; s.back -= mv; t.state = "done"; done++; }
+    else { t.state = "ordered"; t.type = "order"; }
+  } else if (kind === "assign") {
+    t.who = PEOPLE[(PEOPLE.indexOf(t.who) + 1) % PEOPLE.length];
+  } else if (kind === "count") {
+    const s = slots[t.slot]; s.phantom = false; s.on = 0; t.state = "done"; done++;
+  } else if (kind === "countok") {
+    const s = slots[t.slot]; s.phantom = false; t.state = "done"; done++;
+  } else if (kind === "flag") {
+    slots[+el.dataset.s].phantom = true;
+  } else if (kind === "plan") {
+    planned.add(el.dataset.k);
+  }
+  syncTasks(); placeAll(); renderUI();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-act]");
+  if (b) { e.stopPropagation(); act(b.dataset.act, b); return; }
+  const tb = e.target.closest("[data-tab]");
+  if (tb) { tab = tb.dataset.tab; renderUI(); return; }
+  const card = e.target.closest(".q[data-slot]");
+  if (card) { sel = [+card.dataset.slot]; paint(); renderUI(); flyToSlot(sel[0]); return; }
+  const pair = e.target.closest(".q[data-pair]");
+  if (pair) { const g = slotting()[+pair.dataset.pair]; sel = [g.f.i, g.s.i]; paint(); renderUI(); flyToSlot(g.f.i); }
+});
+document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
+  mode = b.dataset.mode; document.querySelectorAll("[data-mode]").forEach(x => x.setAttribute("aria-pressed", x === b)); paint();
+}));
+const setRole = r => { role = r; document.getElementById("roleMgr").setAttribute("aria-pressed", r === "mgr"); document.getElementById("roleAssoc").setAttribute("aria-pressed", r !== "mgr"); tab = r === "mgr" ? "queue" : "mine"; renderUI(); };
+document.getElementById("roleMgr").addEventListener("click", () => setRole("mgr"));
+document.getElementById("roleAssoc").addEventListener("click", () => setRole("assoc"));
+document.getElementById("vOver").addEventListener("click", () => fly(fitPose(new THREE.Vector3(.55, .8, .75))));
+document.getElementById("vTop").addEventListener("click", () => fly(fitPose(new THREE.Vector3(0, 1, .02))));
+document.getElementById("vAisle").addEventListener("click", () => walk(0));
+document.getElementById("vPrev").addEventListener("click", () => walk(-1));
+document.getElementById("vNext").addEventListener("click", () => walk(1));
+document.getElementById("reset").addEventListener("click", () => { resetState(); placeAll(); renderUI(); fly(fitPose(new THREE.Vector3(.55, .8, .75))); });
+
+resetState();
+renderUI();
+if (window.THREE && THREE.OrbitControls) init3D();
+else document.getElementById("loading").textContent = "The 3D library didn't load. Refresh to try again.";
+}
+</script>
+</body>
+</html>
