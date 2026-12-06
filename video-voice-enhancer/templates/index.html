@@ -135,6 +135,14 @@
   .downloads a:hover { background: var(--accent-soft); }
   #result video, #reportVideo { max-height: 70vh; }
 
+  /* Fish Audio */
+  .fish-box { border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 14px; margin-top: 14px; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .compare > div { border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .compare audio { width: 100%; height: 34px; }
+  .voice-tag { display: inline-block; font-size: 12px; background: var(--accent-soft); color: var(--accent);
+               border-radius: 6px; padding: 2px 8px; margin: 4px 0; }
+
   /* Model names next to buttons */
   .model { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
 
@@ -262,10 +270,13 @@
   <!-- 3a. Voice (classic re-voice) -->
   <section class="card hidden" id="voiceCard">
     <h2><span class="step">3</span><span id="voiceTitle">Choose a voice</span></h2>
-    <div class="choices">
-      <label class="choice"><input type="radio" name="voiceType" value="clone" checked><span>My own voice (clone)</span></label>
-      <label class="choice"><input type="radio" name="voiceType" value="stock"><span>Sarvam voice</span></label>
-    </div>
+    <label for="provider">Voice provider</label>
+    <select id="provider" style="max-width:360px">
+      <option value="clone">Sarvam clone (my own voice)</option>
+      <option value="stock">Sarvam stock voice</option>
+      <option value="fish" id="fishOption">Fish Audio clone (my own voice)</option>
+    </select>
+    <p class="hint hidden" id="fishNote">Fish Audio is hidden: add <code>FISH_API_KEY=your_key</code> to <code>.env</code> to use it.</p>
 
     <div class="row" id="stockOptions">
       <div>
@@ -281,11 +292,15 @@
       </div>
     </div>
 
-    <label for="pace">Pace</label>
-    <div class="pace">
-      <input type="range" id="pace" min="0.7" max="1.4" step="0.05" value="1">
-      <output id="paceOut">1.00x</output>
+    <div id="paceBox">
+      <label for="pace">Pace</label>
+      <div class="pace">
+        <input type="range" id="pace" min="0.7" max="1.4" step="0.05" value="1">
+        <output id="paceOut">1.00x</output>
+      </div>
     </div>
+
+    <div id="fishSlotVoice"></div>
 
     <div id="pronsBox">
       <label for="prons">Pronunciation fixes <span class="hint">one per line: word = how it should sound</span></label>
@@ -303,8 +318,10 @@
       <div class="toolbar">
         <span><button class="primary" id="rpGenerate">Generate audio</button><span class="model voiceModel"></span></span>
         <span><button class="primary hidden" id="rpRegenChanged">Regenerate changed sentences</button></span>
+        <span id="rpCompareBox"><button id="rpCompare">Compare voices</button><span class="model" id="rpCompareModel"></span></span>
       </div>
       <div id="rpAudioResult"></div>
+      <div id="rpCompareResult"></div>
     </div>
   </section>
 
@@ -321,6 +338,13 @@
     <label class="check"><input type="checkbox" id="r_remove_fillers"> Remove fillers ("um", "uh", repeated words) when the cut is clean</label>
     <p class="hint">Pauses you mark "keep" in the transcript are never trimmed.</p>
 
+    <label for="natProvider">Voice for edited words</label>
+    <select id="natProvider" style="max-width:360px">
+      <option value="clone">Sarvam clone (my own voice)</option>
+      <option value="fish" id="natFishOption">Fish Audio clone (my own voice)</option>
+    </select>
+    <div id="fishSlotNatural"></div>
+
     <label for="natProns">Pronunciation fixes <span class="hint">word = how it should sound. Applies only to edited or "fix pronunciation" words.</span></label>
     <textarea id="natProns" placeholder="SQL = sequel"></textarea>
 
@@ -328,7 +352,7 @@
       Lip-sync patched words <span class="hint">(not set up yet: choose a lip-sync option first, see README)</span></label>
 
     <p class="warn hidden" id="naturalWarn"></p>
-    <button class="primary" id="buildBtn">Build preview + quality check</button><span class="model">voice cloning + saaras:v4</span>
+    <button class="primary" id="buildBtn">Build preview + quality check</button><span class="model" id="buildModel">voice cloning + saaras:v4</span>
   </section>
 
   <!-- 4a. Quality report (natural edit) -->
@@ -366,6 +390,47 @@
     <div id="result"></div>
   </section>
 </main>
+
+<div class="hidden" id="fishPark">
+  <div class="fish-box hidden" id="fishBox">
+    <h3>Fish Audio settings</h3>
+    <div class="row">
+      <div>
+        <label for="fishModel">Fish model</label>
+        <select id="fishModel"></select>
+      </div>
+      <div>
+        <label for="fishSample">Voice sample</label>
+        <select id="fishSample"><option value="video">This video's own audio (up to 2 min, cleaned lightly)</option></select>
+      </div>
+    </div>
+    <p class="hint" id="fishSampleInfo"></p>
+    <details>
+      <summary class="hint">Upload a voice sample (a separate clean recording, 1–3 min, reusable across videos)</summary>
+      <div class="row" style="margin-top:8px">
+        <div><input type="file" id="fishUpload" accept="audio/*,video/*"></div>
+        <div><input type="text" id="fishUploadName" placeholder="Name, e.g. Studio mic" style="width:100%"></div>
+      </div>
+      <button class="small" id="fishUploadBtn" type="button" style="margin-top:8px">Upload sample</button>
+      <span class="hint" id="fishUploadMsg"></span>
+    </details>
+    <label>How to clone</label>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="fishClone" value="saved" checked><span>Saved Fish voice (made once, reused)</span></label>
+      <label class="choice"><input type="radio" name="fishClone" value="reference"><span>Send a reference clip each time</span></label>
+    </div>
+    <label for="fishSpeed">Speed</label>
+    <div class="pace"><input type="range" id="fishSpeed" min="0.7" max="1.3" step="0.05" value="1"><output id="fishSpeedOut">1.00x</output></div>
+    <div id="fishSampling">
+      <label for="fishTemp">Temperature <span class="hint">(higher = more varied delivery)</span></label>
+      <div class="pace"><input type="range" id="fishTemp" min="0" max="1" step="0.05" value="0.7"><output id="fishTempOut">0.70</output></div>
+      <label for="fishTopP">Top-p <span class="hint">(lower = steadier, more predictable)</span></label>
+      <div class="pace"><input type="range" id="fishTopP" min="0" max="1" step="0.05" value="0.7"><output id="fishTopPOut">0.70</output></div>
+    </div>
+    <p class="hint hidden" id="fishSamplingNote">S3 Pro sets temperature and top-p itself, so those sliders only appear for S2.1 Pro.</p>
+    <label class="check"><input type="checkbox" id="fishNormalize" checked> Normalize text (read numbers and dates naturally)</label>
+  </div>
+</div>
 
 <dialog id="wordDialog">
   <form method="dialog" id="wordForm">
@@ -595,7 +660,69 @@ $("segments").addEventListener("input", (e) => {
 });
 
 // ---- 3a. Voice (classic)
-function voiceType() { return document.querySelector("input[name=voiceType]:checked").value; }
+function voiceType() { return $("provider").value; }
+
+// ---- Fish Audio settings (one block, moved into whichever card is showing)
+const FISH_SAMPLING = CONFIG.fish_sampling_models;
+$("fishModel").innerHTML = Object.entries(CONFIG.fish_models)
+  .map(([id, name]) => `<option value="${esc(id)}">${esc(name)} · ${esc(id)}</option>`).join("");
+$("fishModel").value = CONFIG.fish_defaults.fish_model;
+if (!CONFIG.has_fish_key) { $("fishOption").remove(); $("natFishOption").remove(); show("fishNote"); }
+function placeFish(slotId, on) {
+  const box = $("fishBox");
+  if (on) $(slotId).appendChild(box); else if (box.parentElement.id === slotId) $("fishPark").appendChild(box);
+  show("fishBox", on);
+}
+function fishVoice() {
+  return { type: "fish", fish_model: $("fishModel").value, sample: $("fishSample").value,
+           clone: document.querySelector("input[name=fishClone]:checked").value,
+           speed: parseFloat($("fishSpeed").value), temperature: parseFloat($("fishTemp").value),
+           top_p: parseFloat($("fishTopP").value), normalize: $("fishNormalize").checked };
+}
+function fishLabel() { return `${$("fishModel").value} (Fish Audio)`; }
+function syncFish() {
+  const sampling = FISH_SAMPLING.includes($("fishModel").value);
+  show("fishSampling", sampling); show("fishSamplingNote", !sampling);
+  $("fishSpeedOut").textContent = `${Number($("fishSpeed").value).toFixed(2)}x`;
+  $("fishTempOut").textContent = Number($("fishTemp").value).toFixed(2);
+  $("fishTopPOut").textContent = Number($("fishTopP").value).toFixed(2);
+  const opt = $("fishSample").selectedOptions[0];
+  $("fishSampleInfo").innerHTML = $("fishSample").value === "video"
+    ? "Uses up to 2 minutes of your speech from this video: original audio, highpass + loudness only, long pauses and fillers cut out."
+    : `${esc(opt?.dataset.info || "")} <a href="/api/voices/${esc($("fishSample").value)}/sample" target="_blank">Listen</a>`;
+  document.querySelectorAll(".voiceModel").forEach((el) => voiceType() === "fish" && (el.textContent = fishLabel()));
+  $("rpCompareModel").textContent = `Sarvam voice cloning vs ${fishLabel()}`;
+  if ($("natProvider").value === "fish") $("buildModel").textContent = `${fishLabel()} + saaras:v4`;
+  if (rp) syncRpButtons();
+  if (job?.report) markDirty();
+}
+["fishModel", "fishSample", "fishSpeed", "fishTemp", "fishTopP", "fishNormalize"].forEach((id) => ($(id).oninput = syncFish));
+document.querySelectorAll("input[name=fishClone]").forEach((r) => (r.onchange = syncFish));
+async function loadVoices(select) {
+  try {
+    const data = await (await fetch("/api/voices")).json();
+    $("fishSample").innerHTML = '<option value="video">This video\'s own audio (up to 2 min, cleaned lightly)</option>' +
+      data.voices.map((v) => `<option value="${esc(v.id)}" data-info="${esc(`${v.seconds}s used in ${v.clips} clips${v.has_fish_voice ? ", saved Fish voice ready" : ""}`)}">Uploaded: ${esc(v.name)}</option>`).join("");
+    if (select) $("fishSample").value = select;
+  } catch { /* the list is optional */ }
+  syncFish();
+}
+$("fishUploadBtn").onclick = async () => {
+  const file = $("fishUpload").files[0];
+  if (!file) return ($("fishUploadMsg").textContent = "Choose a file first.");
+  const fd = new FormData();
+  fd.append("sample", file); fd.append("name", $("fishUploadName").value); fd.append("language", job?.settings.language || "en-IN");
+  $("fishUploadBtn").disabled = true; $("fishUploadMsg").textContent = "Uploading and cleaning…";
+  try {
+    const res = await fetch("/api/voices", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Upload failed");
+    $("fishUploadMsg").textContent = `Saved "${data.name}": ${data.seconds}s in ${data.clips} clips. ${data.warning}`;
+    await loadVoices(data.id);
+  } catch (err) { $("fishUploadMsg").textContent = err.message; }
+  $("fishUploadBtn").disabled = false;
+};
+if (CONFIG.has_fish_key) loadVoices();
 
 function fillSpeakers() {
   const model = $("model").value, lang = (job?.settings.language || "en-IN").split("-")[0];
@@ -608,6 +735,7 @@ function fillSpeakers() {
 }
 
 function currentVoice() {
+  if (voiceType() === "fish") return { ...fishVoice(), pronunciations: $("prons").value };
   return { type: voiceType(), model: $("model").value, speaker: $("speaker").value,
            pace: parseFloat($("pace").value), pronunciations: $("prons").value };
 }
@@ -618,19 +746,21 @@ function voiceCardFor(rephraseMode) {
 }
 
 function syncVoice() {
-  const stock = voiceType() === "stock";
-  show("stockOptions", stock);
+  const stock = voiceType() === "stock", isFish = voiceType() === "fish";
+  show("stockOptions", stock); show("paceBox", !isFish);
+  placeFish("fishSlotVoice", isFish);
   if (stock) fillSpeakers();
   document.querySelectorAll(".voiceModel").forEach((el) =>
-    (el.textContent = stock ? `${$("model").value} (text_to_speech)` : "voice_cloning (your voice)"));
+    (el.textContent = isFish ? fishLabel() : stock ? `${$("model").value} (text_to_speech)` : "voice_cloning (your voice)"));
+  if (isFish) syncFish();
   if (rp) syncRpButtons();
   // Warn early if the language can't be voiced, rather than failing after the click.
   const lang = job?.settings.language;
-  const ok = (stock ? CONFIG.tts_langs : CONFIG.clone_langs).includes(lang);
+  const ok = isFish || (stock ? CONFIG.tts_langs : CONFIG.clone_langs).includes(lang);
   $("voiceWarn").textContent = ok ? "" : `${langName(lang)} (${lang}) isn't supported for this voice type.`;
   show("voiceWarn", !ok);
 }
-document.querySelectorAll("input[name=voiceType]").forEach((r) => (r.onchange = syncVoice));
+$("provider").onchange = syncVoice;
 $("model").onchange = () => { fillSpeakers(); syncVoice(); };
 $("speaker").onchange = () => rp && syncRpButtons();
 $("pace").oninput = () => {
@@ -692,6 +822,7 @@ function renderNaturalReview() {
   renderWords();
   show("voiceCard", false); show("naturalCard"); show("reportCard", false); show("resultCard", false);
   show("rephraseCard", false); show("rpVideoCard", false);
+  syncNatProvider();
   const ok = CONFIG.clone_langs.includes(job.settings.language);
   $("naturalWarn").textContent = ok ? "" :
     `${langName(job.settings.language)} can't be voice-cloned, so word replacements won't work (pause trimming still does).`;
@@ -819,6 +950,13 @@ $("suggestions").addEventListener("click", (e) => {
   $(id).addEventListener("change", () => { markDirty(); renderWords(); }));
 $("r_keep_questions").addEventListener("change", markDirty);
 $("natProns").addEventListener("input", markDirty);
+function syncNatProvider() {
+  const isFish = $("natProvider").value === "fish";
+  placeFish("fishSlotNatural", isFish);
+  $("buildModel").textContent = isFish ? `${fishLabel()} + saaras:v4` : "voice cloning + saaras:v4";
+  if (isFish) syncFish();
+}
+$("natProvider").onchange = () => { syncNatProvider(); if (job?.report) markDirty(); };
 
 function focusWord(i) {
   const chip = document.querySelector(`[data-w="${i}"]`);
@@ -831,6 +969,7 @@ function focusWord(i) {
 
 function buildRequest() {
   return { edits, keep: [...keep], settings: readSettings(), pronunciations: $("natProns").value,
+           voice: $("natProvider").value === "fish" ? fishVoice() : null,
            undone_cuts: [...undoneCuts], chosen_takes: chosenTakes };
 }
 async function startBuild() {
@@ -861,6 +1000,7 @@ function renderReport() {
   const patches = r.patches.map((p) => `
     <div class="patch">
       <strong>${esc(p.original)}</strong> → <strong>${esc(p.text)}</strong>${p.applied ? "" : ' <span class="bad">not applied</span>'}
+      <div><span class="voice-tag">${esc(p.voice || "Sarvam voice cloning")}</span></div>
       <div class="hint">window ${p.window}s → ${p.slot}s · speed ${p.tempo}x · length diff ${p.length_diff_pct}% · loudness diff ${p.loud_diff} dB · pitch diff ${p.pitch_diff} semitones</div>
       ${p.warnings.length ? `<ul class="wlist">${p.warnings.map((w) => `<li>${esc(w)} ${fix(p.word)}</li>`).join("")}</ul>` : `<div class="ok">Looks good</div>`}
       <div class="pair">
@@ -891,6 +1031,7 @@ function renderReport() {
       <ul class="hint">${far.map(item).join("")}</ul></details>` : "");
 
   $("report").innerHTML = `
+    <p><span class="voice-tag">Patches voiced by: ${esc(r.voice?.label || "Sarvam voice cloning")}</span></p>
     <h3>Whole video</h3>
     <div class="checks">
       ${row(true, `Length ${r.length_before.toFixed(2)}s → ${r.length_after.toFixed(2)}s`)}
@@ -966,7 +1107,7 @@ function renderRephrase() {
     </div>`).join("");
   syncVoice();
   $("rpNotes").innerHTML = (rp.notes || []).map((n) => `<div class="flagline">${esc(n)}</div>`).join("");
-  renderRpFlags(); renderRpSentences(); renderRpCounts(); renderVersions(); renderRpAudio(); renderRpVideo();
+  renderRpFlags(); renderRpSentences(); renderRpCounts(); renderVersions(); renderRpAudio(); renderRpVideo(); renderCompare();
   syncRpButtons();
   if (!rpShown) { rpShown = true; $("rephraseCard").scrollIntoView({ behavior: "smooth", block: "start" }); }
 }
@@ -989,7 +1130,8 @@ function renderRpCounts() {
 
 // The key the server caches audio under (rephrase.py voice_key).
 function voiceKey(v) {
-  const lang = job.settings.language, pace = Number(v.pace).toFixed(2);
+  const lang = job.settings.language, pace = Number(v.pace).toFixed(2), f2 = (x) => Number(x).toFixed(2);
+  if (v.type === "fish") return `fish|${v.fish_model}|${v.clone}|${v.sample}|${f2(v.speed)}|${f2(v.temperature)}|${f2(v.top_p)}|${v.normalize ? 1 : 0}|${lang}`;
   return v.type === "stock" ? `stock|${v.model}|${v.speaker}|${pace}|${lang}` : `clone|${pace}|${lang}`;
 }
 function generated() {
@@ -1032,6 +1174,8 @@ function syncRpButtons() {
   $("rpRegenChanged").textContent = `Regenerate changed sentences (${n})`;
   $("rpRegenChanged").disabled = busy || !n;
   $("rpMakeVideo").disabled = busy || !rp.audio;
+  show("rpCompareBox", CONFIG.has_fish_key);
+  $("rpCompare").disabled = busy || !has;
   document.querySelectorAll("#rpRows textarea").forEach((t) => (t.readOnly = busy));
   document.querySelectorAll("[data-regen], [data-restore]").forEach((b) => (b.disabled = busy));
   const voiceChanged = rp.audio && rp.audio.vkey !== voiceKey(currentVoice());
@@ -1154,6 +1298,7 @@ function renderRpAudio() {
   const dl = (name, label) => `<a href="${fileUrl(name, "?download=1")}">${label}</a>`;
   $("rpAudioResult").innerHTML = `
     <audio id="rpPlayer" controls preload="metadata" src="${fileUrl("rephrased.wav", `?t=${t}`)}"></audio>
+    <p><span class="voice-tag">Voice: ${esc(a.voice_label || "Sarvam")}</span></p>
     <div class="checks" style="margin-top:10px">
       <div class="ok">${a.sentences.length} sentences, ${a.duration.toFixed(1)} s (last run: ${a.made} new, ${a.sentences.length - a.made} reused)</div>
       <div class="${a.loudness > -17 && a.loudness < -15 ? "ok" : "bad"}">Loudness ${a.loudness} LUFS (target -16)</div>
@@ -1164,6 +1309,25 @@ function renderRpAudio() {
   $("rpPlayer").addEventListener("timeupdate", (e) => {
     if (rpStopAt !== null && e.target.currentTime >= rpStopAt) { e.target.pause(); rpStopAt = null; }
   });
+}
+
+// ---- Compare voices: the same sentences with Sarvam clone and Fish clone
+$("rpCompare").onclick = async () => {
+  if (!(await rpSave())) return;
+  const body = { fish: fishVoice(), sarvam: { pace: parseFloat($("pace").value) } };
+  if (await post(`/api/job/${jobId}/rephrase/compare`, body)) startPolling();
+};
+function renderCompare() {
+  const c = rp.compare;
+  if (!c) return ($("rpCompareResult").innerHTML = "");
+  const t = Date.now();
+  $("rpCompareResult").innerHTML = `<h3>Compare voices</h3>
+    <p class="hint">${c.texts.map(esc).join(" ")}</p>
+    <div class="compare">${c.voices.map((v) => `<div>
+      <span class="voice-tag">${esc(v.provider)} · ${esc(v.model)}</span><div class="hint">${esc(v.label)}</div>
+      <audio controls preload="none" src="${fileUrl(v.file, `?t=${t}`)}"></audio>
+      ${v.sentences.map((f, k) => `<div class="hint">Sentence ${k + 1}</div><audio controls preload="none" src="${fileUrl(f)}"></audio>`).join("")}
+    </div>`).join("")}</div>`;
 }
 
 // ---- Rephrase video
@@ -1192,7 +1356,8 @@ function renderResult() {
     dl(o.wav, `Download ${o.srt ? "voice" : "clean audio"} (.wav)`),
     dl(o.edits, "Download edit list (.json)"),
   ].join("");
-  $("result").innerHTML = `<video controls src="${fileUrl(o.video, `?t=${stamp}`)}"></video><div class="downloads">${links}</div>`;
+  const voiceTag = job.voice_label && job.settings.mode === "revoice" ? `<p><span class="voice-tag">Voice: ${esc(job.voice_label)}</span></p>` : "";
+  $("result").innerHTML = `${voiceTag}<video controls src="${fileUrl(o.video, `?t=${stamp}`)}"></video><div class="downloads">${links}</div>`;
   $("resultStep").textContent = job.settings.mode === "natural" ? "5" : "4";
   show("resultCard");
   $("resultCard").scrollIntoView({ behavior: "smooth", block: "start" });

@@ -12,6 +12,7 @@ import json
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 from common import cut_wav, fact_diff, norm_word, probe, run, srt_time, strip_think
 from natural import (FILLERS, RATE, Track, active_db, clip16, decode, edited_text, loudnorm,
@@ -311,6 +312,7 @@ def run_rephrase(job, client, tone, progress):
 # ---------------------------------------------------------------- audio
 
 def voice_key(voice, language):
+    """Cache key for a Sarvam voice (Fish keys come from fish.voice_key); mirrored in the page."""
     v = voice["type"]
     if v == "stock":
         v += f"|{voice['model']}|{voice['speaker']}"
@@ -321,38 +323,16 @@ def sentence_file(text, vkey):
     return "sent_" + hashlib.sha1(f"{vkey}|{text}".encode("utf-8")).hexdigest()[:16] + ".wav"
 
 
-def speak(client, text, voice, language, ref):
-    pace = float(voice.get("pace", 1.0))
-    if voice["type"] == "clone":
-        resp = client.voice_cloning.convert(
-            text=text, ref_audio=("reference.wav", ref, "audio/wav"), language_code=language,
-            pace=pace, speech_sample_rate=RATE, output_audio_codec="wav", remove_background_noise=True)
-        parts = [getattr(resp, "audio_b64", None) or resp.audio]
-    else:
-        resp = client.text_to_speech.convert(
-            text=text, language_code=language, speaker=voice["speaker"], model=voice["model"],
-            pace=pace, speech_sample_rate=24000, output_audio_codec="wav")  # same rate as classic mode
-        parts = resp.audios
-    samples = array.array("h")
-    for b64 in parts:
-        samples.extend(decode(base64.b64decode(b64)))
-    return trim_silence(samples)
-
-
-def generate_audio(job, client, voice, force, progress, clone_langs, tts_langs):
-    """Make (or reuse) each sentence's audio, then join with natural gaps and loudnorm."""
-    folder, state = Path(job["dir"]), job["rephrase"]
-    language = job["settings"]["language"]
-    allowed = clone_langs if voice["type"] == "clone" else tts_langs
+def sarvam_speaker(client, job, voice, clone_langs, tts_langs, progress):
+    """Says text with Sarvam: your cloned voice, or a stock bulbul voice."""
+    folder, language = Path(job["dir"]), job["settings"]["language"]
+    clone = voice["type"] == "clone"
+    allowed = clone_langs if clone else tts_langs
     if language not in allowed:
         raise RuntimeError(f"'{language}' isn't supported for this voice. Supported: {', '.join(allowed)}.")
-    items = sentences(state["rephrased"])
-    if not items:
-        raise RuntimeError("There's no rephrased text to voice yet.")
-    vkey = voice_key(voice, language)
-
+    pace = float(voice.get("pace", 1.0))
     ref = None
-    if voice["type"] == "clone":
+    if clone:
         refs = job.get("references")
         if not refs:
             progress("Picking a clean sample of your voice…")
@@ -360,41 +340,100 @@ def generate_audio(job, client, voice, force, progress, clone_langs, tts_langs):
             job["references"] = refs
         ref = cut_wav(folder / "base.wav", refs[0][0], refs[0][1], folder / "reference0.wav")
 
-    clips, made = [], 0
-    for n, (p, text) in enumerate(items, 1):
-        name = sentence_file(text, vkey)
-        if text in force or not (folder / name).exists():
-            progress(f"Voicing sentence {n}/{len(items)}…")
-            write_wav(folder / name, speak(client, text, voice, language, ref))
-            made += 1
-        # Done at join time (not when saving), so already-cached sentences get it too.
-        clips.append((p, text, name, tighten_pauses(read_wav(folder / name), PAUSE_CAP)))
+    def say(text):
+        if clone:
+            resp = client.voice_cloning.convert(
+                text=text, ref_audio=("reference.wav", ref, "audio/wav"), language_code=language,
+                pace=pace, speech_sample_rate=RATE, output_audio_codec="wav", remove_background_noise=True)
+            parts = [getattr(resp, "audio_b64", None) or resp.audio]
+        else:
+            resp = client.text_to_speech.convert(
+                text=text, language_code=language, speaker=voice["speaker"], model=voice["model"],
+                pace=pace, speech_sample_rate=24000, output_audio_codec="wav")  # same rate as classic mode
+            parts = resp.audios
+        samples = array.array("h")
+        for b64 in parts:
+            samples.extend(decode(base64.b64decode(b64)))
+        return trim_silence(samples)
 
-    # Match loudness across sentences, then join with 0.25s / 0.6s gaps.
-    progress("Joining sentences…")
-    levels = sorted(active_db(c[3]) for c in clips)
+    model = "voice cloning" if clone else voice["model"]
+    label = "Sarvam voice cloning" if clone else f"Sarvam {voice['model']} ({voice['speaker']})"
+    return NS(key=voice_key(voice, language), label=label, provider="Sarvam", model=model, say=say)
+
+
+def voice_clips(folder, texts, spk, force, progress, what="sentence"):
+    """Each text's audio from the cache, or newly made. Returns ([(name, samples)], number made)."""
+    out, made, done = [], 0, set()
+    for n, text in enumerate(texts, 1):
+        name = sentence_file(text, spk.key)
+        if (text in force and text not in done) or not (folder / name).exists():
+            progress(f"Voicing {what} {n}/{len(texts)} ({spk.label})…")
+            write_wav(folder / name, spk.say(text))
+            made += 1
+            done.add(text)   # a sentence that appears twice is made once
+        # Pauses are capped at join time (not when saving), so cached clips get it too.
+        out.append((name, tighten_pauses(read_wav(folder / name), PAUSE_CAP)))
+    return out, made
+
+
+def join_clips(clips, paragraph_of=None):
+    """Loudness-match clips to their median and join them with 0.25s / 0.6s gaps."""
+    levels = sorted(active_db(c) for _, c in clips)
     target = levels[len(levels) // 2]
-    out = silence(0.3)
-    timings = []
-    for k, (p, text, name, samples) in enumerate(clips):
+    out, spans = silence(0.3), []
+    for k, (name, samples) in enumerate(clips):
         if k:
-            gap = SENTENCE_GAP if p == clips[k - 1][0] else PARAGRAPH_GAP_AUDIO
-            out.extend(silence(gap))
+            same = paragraph_of is None or paragraph_of[k] == paragraph_of[k - 1]
+            out.extend(silence(SENTENCE_GAP if same else PARAGRAPH_GAP_AUDIO))
         g = 10 ** (max(-10.0, min(10.0, target - active_db(samples))) / 20)
         start = len(out) / RATE
         out.extend(array.array("h", (clip16(x * g) for x in samples)))
-        timings.append({"p": p, "text": text, "file": name, "start": round(start, 3),
-                        "end": round(len(out) / RATE, 3)})
+        spans.append((round(start, 3), round(len(out) / RATE, 3)))
     out.extend(silence(0.5))
+    return out, spans
+
+
+def generate_audio(job, spk, force, progress):
+    """Make (or reuse) each sentence's audio, then join with natural gaps and loudnorm."""
+    folder, state = Path(job["dir"]), job["rephrase"]
+    items = sentences(state["rephrased"])
+    if not items:
+        raise RuntimeError("There's no rephrased text to voice yet.")
+    clips, made = voice_clips(folder, [t for _, t in items], spk, force, progress)
+    progress("Joining sentences…")
+    out, spans = join_clips(clips, [p for p, _ in items])
+    timings = [{"p": p, "text": text, "file": name, "start": a, "end": b}
+               for (p, text), (name, _), (a, b) in zip(items, clips, spans)]
     write_wav(folder / "rephrased_joined.wav", out)
     loudnorm(folder / "rephrased_joined.wav", folder / "rephrased.wav")
     run(["ffmpeg", "-y", "-v", "error", "-i", str(folder / "rephrased.wav"), "-c:a", "libmp3lame",
          "-b:a", "192k", str(folder / "rephrased.mp3")])
     write_srt(folder / "rephrased.srt", timings)
     loud, peak = measure_loudness(folder / "rephrased.wav")
-    state["audio"] = {"voice": voice, "vkey": vkey, "sentences": timings, "made": made,
+    state["audio"] = {"vkey": spk.key, "voice_label": spk.label, "provider": spk.provider,
+                      "model": spk.model, "sentences": timings, "made": made,
                       "duration": round(len(out) / RATE, 3), "loudness": loud, "true_peak": peak}
     return made, len(items)
+
+
+def compare(job, speakers, progress, count=3):
+    """The same first few sentences in each voice, side by side (files saved in the job folder)."""
+    folder, state = Path(job["dir"]), job["rephrase"]
+    texts = [t for _, t in sentences(state["rephrased"])][:count]
+    if not texts:
+        raise RuntimeError("There's no rephrased text to compare yet.")
+    results, names = [], []
+    for k, spk in enumerate(speakers):
+        clips, _ = voice_clips(folder, texts, spk, set(), progress, what=f"compare sample")
+        out, _ = join_clips(clips)
+        name = f"compare_{k}_{spk.provider.split()[0].lower()}.wav"
+        write_wav(folder / "compare_joined.wav", out)
+        loudnorm(folder / "compare_joined.wav", folder / name)
+        results.append({"file": name, "label": spk.label, "provider": spk.provider, "model": spk.model,
+                        "sentences": [c[0] for c in clips]})
+        names += [name] + [c[0] for c in clips]
+    state["compare"] = {"texts": texts, "voices": results, "time": time.time()}
+    return names
 
 
 def silence(seconds):

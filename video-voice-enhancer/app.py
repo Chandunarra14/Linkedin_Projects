@@ -17,6 +17,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 from werkzeug.utils import secure_filename  # ships with Flask, not an extra dependency
 
+import fish
 import natural
 import rephrase
 from common import (AUDIO_FILTER, PAD, ai_cleanup, cut_wav, detect_speech, keyterms_from, mux,
@@ -27,6 +28,7 @@ JOBS_DIR = BASE_DIR / "jobs"
 ENV_FILE = BASE_DIR / ".env"
 # The account allows only 10 pronunciation dictionaries, so we create one once and reuse it.
 DICT_ID_FILE = BASE_DIR / ".pronunciation_dict_id"
+VOICES_DIR = BASE_DIR / "voices"   # uploaded voice samples, reusable across videos
 
 TTS_RATE = 24000      # the re-voice track is built as 16-bit mono PCM at this rate
 MAX_TEMPO = 1.3       # faster than this starts to sound unnatural
@@ -48,17 +50,34 @@ JOB_ID = re.compile(r"[0-9a-f]{32}")
 
 # ---------------------------------------------------------------- API key + client
 
-def get_api_key():
-    """Read SARVAM_API_KEY from .env on every call, so pasting the key needs no restart."""
+def read_env(var):
+    """Read a key from .env on every call, so pasting a key needs no restart."""
     if not ENV_FILE.exists():
         return ""
     for line in ENV_FILE.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             name, value = line.split("=", 1)
-            if name.strip() == "SARVAM_API_KEY":
+            if name.strip() == var:
                 return value.strip().strip('"').strip("'")
     return ""
+
+
+def get_api_key():
+    return read_env("SARVAM_API_KEY")
+
+
+def get_fish_key():
+    return read_env("FISH_API_KEY")
+
+
+def get_fish_client():
+    """Build a Fish Audio client. Tests replace this function with a fake."""
+    from fishaudio import FishAudio
+    key = get_fish_key()
+    if not key:
+        raise RuntimeError("FISH_API_KEY is missing. Add it to the .env file next to app.py.")
+    return FishAudio(api_key=key)
 
 
 def get_client():
@@ -125,7 +144,8 @@ def persist(job_id):
     job = jobs[job_id]
     path = Path(job["dir"]) / "job.json"
     try:
-        data = json.dumps(job, ensure_ascii=False, default=str)
+        # take_cache holds raw audio for Natural edit patches: memory only.
+        data = json.dumps({k: v for k, v in job.items() if k != "take_cache"}, ensure_ascii=False, default=str)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(data, encoding="utf-8")
         for attempt in range(5):
@@ -165,8 +185,10 @@ def get_job(job_id):
 def safe_error(exc):
     """Readable error text for the UI, with the API key scrubbed just in case."""
     msg = f"{type(exc).__name__}: {exc}"
-    key = get_api_key()
-    return msg.replace(key, "***") if key else msg
+    for key in (get_api_key(), get_fish_key()):
+        if key:
+            msg = msg.replace(key, "***")
+    return msg
 
 
 def run_in_background(job_id, target, *args):
@@ -264,6 +286,25 @@ def phase_transcribe(job_id):
            speech_segments=[[s["start"], s["end"]] for s in segments])
 
 
+# ---------------------------------------------------------------- voices (Sarvam or Fish)
+
+def fish_sample_folder(job, voice, progress):
+    if voice["sample"] == "video":
+        return fish.video_sample(job, progress)
+    folder = VOICES_DIR / voice["sample"]
+    if not (folder / "meta.json").exists():
+        raise RuntimeError("That uploaded voice sample no longer exists. Upload it again.")
+    return folder
+
+
+def make_speaker(job, voice, progress, prons=None):
+    """A speaker for any provider: .say(text) -> samples, .key for caching, .label for the UI."""
+    if voice["type"] == "fish":
+        folder = fish_sample_folder(job, voice, progress)
+        return fish.speaker(get_fish_client(), folder, voice, job["settings"]["language"], progress, prons)
+    return rephrase.sarvam_speaker(get_client(), job, voice, SDK["clone_langs"], SDK["tts_langs"], progress)
+
+
 # ---------------------------------------------------------------- phase 2: re-voice (classic)
 
 def pronunciation_dict_id(client, language, pronunciations):
@@ -300,6 +341,8 @@ def phase_generate(job_id, segments, voice):
     folder, duration = Path(job["dir"]), job["duration"]
     language = job["settings"]["language"]
     clone = voice["type"] == "clone"
+    if voice["type"] == "fish":
+        return phase_generate_fish(job_id, segments, voice, parse_pairs(voice.get("pronunciations", ""), "="))
 
     supported = SDK["clone_langs"] if clone else SDK["tts_langs"]
     if language not in supported:
@@ -307,8 +350,8 @@ def phase_generate(job_id, segments, voice):
         raise RuntimeError(f"Language '{language}' isn't supported by {kind}. "
                            f"Supported: {', '.join(supported)}.")
 
-    client = get_client()
     prons = parse_pairs(voice.get("pronunciations", ""), "=")
+    client = get_client()
     dict_id, note = None, ""
     if prons and not clone:
         update(job_id, progress="Saving pronunciation fixes…")
@@ -326,6 +369,7 @@ def phase_generate(job_id, segments, voice):
         ref = cut_wav(folder / "clean_audio.wav", start, end, folder / "reference.wav")
 
     pace = float(voice.get("pace", 1.0))
+    label = "Sarvam voice cloning" if clone else f"Sarvam {voice['model']} ({voice['speaker']})"
     clips = []
     for i, seg in enumerate(segments, 1):
         update(job_id, progress=f"Generating voice {i}/{len(segments)}…")
@@ -343,6 +387,24 @@ def phase_generate(job_id, segments, voice):
                 pace=pace, speech_sample_rate=TTS_RATE, output_audio_codec="wav", **kwargs)
             audios = [base64.b64decode(a) for a in resp.audios]  # long text can come back in parts
         clips.append([b"".join(to_pcm(a) for a in audios), audios])
+    place_voice(job_id, segments, clips, label, note)
+
+
+def phase_generate_fish(job_id, segments, voice, prons):
+    """Classic re-voice with Fish: each line in your Fish voice (pronunciations swapped into the text)."""
+    job = jobs[job_id]
+    spk = make_speaker(job, voice, progress_for(job_id), prons)
+    clips = []
+    for i, seg in enumerate(segments, 1):
+        update(job_id, progress=f"Generating voice {i}/{len(segments)} ({spk.label})…")
+        audio = spk.raw(seg["text"])
+        clips.append([to_pcm(audio), [audio]])
+    place_voice(job_id, segments, clips, spk.label, "")
+
+
+def place_voice(job_id, segments, clips, label, note):
+    job = jobs[job_id]
+    folder, duration = Path(job["dir"]), job["duration"]
 
     # Place each clip at its original start, or right after the previous one if that ran long.
     update(job_id, progress="Timing the new voice to the video…")
@@ -380,10 +442,10 @@ def phase_generate(job_id, segments, voice):
     lines = [f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{t}\n" for n, (s, e, t) in enumerate(placed, 1)]
     (folder / "subtitles.srt").write_text("\n".join(lines), encoding="utf-8")
 
-    msg = "Done."
+    msg = f"Done. Voice: {label}."
     if overruns:
         msg += f" {overruns} line(s) still run longer than the gap after them, even at {MAX_TEMPO}x speed."
-    update(job_id, status="done", progress=msg + note,
+    update(job_id, status="done", progress=msg + note, voice_label=label,
            outputs={"video": "final.mp4", "srt": "subtitles.srt", "wav": "voice.wav"})
 
 
@@ -391,7 +453,13 @@ def phase_generate(job_id, segments, voice):
 
 def phase_natural_build(job_id, req):
     job = jobs[job_id]
-    report, plan, files, srt = natural.build(job, get_client(), req, progress_for(job_id))
+    voice, takes_fn, desc = req.get("voice"), None, None
+    if voice and voice["type"] == "fish":
+        # patch_text already swaps in pronunciation fixes, so the speaker doesn't do it again
+        spk = make_speaker(job, voice, progress_for(job_id))
+        takes_fn, desc = fish.natural_takes(spk), {"label": spk.label, "provider": spk.provider,
+                                                   "model": spk.model}
+    report, plan, files, srt = natural.build(job, get_client(), req, progress_for(job_id), takes_fn, desc)
     update(job_id, status="report", progress="", report=report, plan=plan, srt=srt,
            files=sorted(set(job.get("files") or []) | files), last_request=req, outputs={})
 
@@ -407,12 +475,14 @@ def phase_natural_export(job_id):
 
 PUBLIC_KEYS = ["id", "status", "progress", "error", "segments", "outputs", "settings", "video_name",
                "source", "duration", "words", "edits", "suggestions", "sentence_flags", "report",
-               "natural_defaults", "last_request", "video_info", "rephrase"]
+               "natural_defaults", "last_request", "video_info", "rephrase", "voice_label"]
 
 
 @app.get("/")
 def index():
-    config = {"has_key": bool(get_api_key()), "lang_names": LANG_NAMES, **SDK}
+    config = {"has_key": bool(get_api_key()), "has_fish_key": bool(get_fish_key()), "lang_names": LANG_NAMES,
+              "fish_models": fish.MODELS, "fish_defaults": fish.DEFAULTS,
+              "fish_sampling_models": list(fish.SAMPLING_MODELS), **SDK}
     return render_template("index.html", config=config)
 
 
@@ -465,8 +535,8 @@ def job_status(job_id):
 def check_voice(voice):
     """(voice, None) if the voice settings are valid, else (None, error message)."""
     voice = voice if isinstance(voice, dict) else {}
-    if voice.get("type") not in ("clone", "stock"):
-        return None, "Choose a voice type."
+    if voice.get("type") not in ("clone", "stock", "fish"):
+        return None, "Choose a voice provider."
     if voice["type"] == "stock":
         model = voice.get("model")
         if model not in SDK["speakers"]:
@@ -481,6 +551,26 @@ def check_voice(voice):
     out = {"type": voice["type"], "pace": round(pace, 2), "pronunciations": voice.get("pronunciations", "")}
     if voice["type"] == "stock":
         out.update(model=voice["model"], speaker=voice["speaker"])
+    if voice["type"] == "fish":
+        if not get_fish_key():
+            return None, "FISH_API_KEY is missing from .env, so Fish Audio isn't available."
+        try:
+            out.update(
+                fish_model=str(voice.get("fish_model", fish.DEFAULT_MODEL)),
+                speed=round(min(2.0, max(0.5, float(voice.get("speed", 1.0)))), 2),
+                temperature=round(min(1.0, max(0.0, float(voice.get("temperature", 0.7)))), 2),
+                top_p=round(min(1.0, max(0.0, float(voice.get("top_p", 0.7)))), 2),
+                normalize=bool(voice.get("normalize", True)),
+                clone=str(voice.get("clone", "saved")), sample=str(voice.get("sample", "video")))
+        except (TypeError, ValueError):
+            return None, "Invalid Fish settings."
+        if out["fish_model"] not in fish.MODELS:
+            return None, "Unknown Fish model."
+        if out["clone"] not in ("saved", "reference"):
+            return None, "Unknown cloning method."
+        if out["sample"] != "video" and not (JOB_ID.fullmatch(out["sample"] + "0" * 16)
+                                             and (VOICES_DIR / out["sample"] / "meta.json").exists()):
+            return None, "That voice sample wasn't found."
     return out, None
 
 
@@ -534,6 +624,12 @@ def natural_build(job_id):
                                   "fix_pron": bool(v.get("fix_pron"))}
         req["edits"] = edits
         req["keep"] = [int(k) for k in req.get("keep") or [] if 0 <= int(k) < n]
+        if req.get("voice") and req["voice"].get("type") == "fish":
+            req["voice"], problem = check_voice(req["voice"])
+            if problem:
+                return jsonify(error=problem), 400
+        else:
+            req["voice"] = None
         for k, v in (req.get("settings") or {}).items():
             if k not in natural.DEFAULT_SETTINGS:
                 raise ValueError
@@ -589,14 +685,23 @@ def phase_rephrase(job_id, tone):
 
 def phase_rephrase_audio(job_id, voice, force):
     job = jobs[job_id]
-    made, total = rephrase.generate_audio(job, get_client(), voice, force, progress_for(job_id),
-                                          SDK["clone_langs"], SDK["tts_langs"])
+    spk = make_speaker(job, voice, progress_for(job_id))
+    made, total = rephrase.generate_audio(job, spk, force, progress_for(job_id))
     audio = job["rephrase"]["audio"]
     add_files(job_id, [t["file"] for t in audio["sentences"]] +
               ["rephrased.wav", "rephrased.mp3", "rephrased.txt", "rephrased.srt"])
     reused = total - made
-    return (f"Audio ready: {total} sentences ({made} new, {reused} reused), "
+    return (f"Audio ready ({spk.label}): {total} sentences ({made} new, {reused} reused), "
             f"{audio['duration']:.1f}s, {audio['loudness']:.1f} LUFS.")
+
+
+def phase_rephrase_compare(job_id, fish_voice, sarvam_voice):
+    job = jobs[job_id]
+    speakers = [make_speaker(job, sarvam_voice, progress_for(job_id)),
+                make_speaker(job, fish_voice, progress_for(job_id))]
+    names = rephrase.compare(job, speakers, progress_for(job_id))
+    add_files(job_id, names)
+    return "Comparison ready: the same sentences in both voices."
 
 
 def phase_rephrase_video(job_id, kind, orientation):
@@ -699,6 +804,78 @@ def rephrase_audio(job_id):
         return jsonify(error="Invalid request."), 400
     run_rephrase_step(job_id, phase_rephrase_audio, voice, {str(t).strip() for t in force})
     return jsonify(ok=True)
+
+
+@app.post("/api/job/<job_id>/rephrase/compare")
+def rephrase_compare(job_id):
+    job, err = rephrase_job(job_id, need_key=True)
+    if err:
+        return err
+    body = request.get_json(silent=True) or {}
+    fish_voice, problem = check_voice({**(body.get("fish") or {}), "type": "fish"})
+    if problem:
+        return jsonify(error=problem), 400
+    sarvam_voice, problem = check_voice({"type": "clone", "pace": (body.get("sarvam") or {}).get("pace", 1.0)})
+    if problem:
+        return jsonify(error=problem), 400
+    if not any(job["rephrase"]["rephrased"]):
+        return jsonify(error="Rephrase first, then compare voices."), 409
+    run_rephrase_step(job_id, phase_rephrase_compare, fish_voice, sarvam_voice)
+    return jsonify(ok=True)
+
+
+@app.get("/api/voices")
+def voices_list():
+    out = []
+    for meta_file in sorted(VOICES_DIR.glob("*/meta.json")):
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        out.append({"id": meta_file.parent.name, "name": meta.get("name"), "seconds": meta.get("seconds"),
+                    "total_seconds": meta.get("total_seconds"), "created": meta.get("created"),
+                    "clips": len(meta.get("clips", [])), "has_fish_voice": bool(meta.get("voice_id"))})
+    return jsonify(voices=sorted(out, key=lambda v: -(v["created"] or 0)))
+
+
+@app.post("/api/voices")
+def voices_upload():
+    """Upload a separate clean recording of your voice (1-3 minutes) to use instead of the video's."""
+    file = request.files.get("sample")
+    if not file or not file.filename:
+        return jsonify(error="Choose an audio or video file with your voice."), 400
+    name = (request.form.get("name") or Path(secure_filename(file.filename)).stem or "My voice")[:60]
+    vid = fish.sample_id(name)
+    folder = VOICES_DIR / vid
+    folder.mkdir(parents=True)
+    ext = Path(secure_filename(file.filename)).suffix.lower() or ".wav"
+    src = folder / ("original" + ext)
+    file.save(src)
+    language = request.form.get("language", "en-IN")
+
+    def transcribe(wav):
+        if not get_api_key():
+            return ""
+        resp = get_client().speech_to_text.transcribe(
+            file=("clip.wav", wav, "audio/wav"), model="saaras:v4", mode="transcribe",
+            language_code=language if language in SDK["tts_langs"] else "unknown")
+        return (resp.transcript or "").strip()
+
+    try:
+        meta = fish.upload_sample(src, folder, name, transcribe)
+    except Exception as exc:
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+        return jsonify(error=safe_error(exc)), 400
+    warn = ""
+    if not 60 <= meta["total_seconds"] <= 180:
+        warn = f"This sample is {meta['total_seconds']:.0f}s of speech; 1-3 minutes works best."
+    return jsonify(id=vid, name=name, seconds=meta["seconds"], clips=len(meta["clips"]), warning=warn)
+
+
+@app.get("/api/voices/<vid>/sample")
+def voices_sample(vid):
+    folder = VOICES_DIR / vid
+    if not re.fullmatch(r"[0-9a-f]{16}", vid) or not (folder / "sample.wav").exists():
+        abort(404)
+    return send_from_directory(folder, "sample.wav")
 
 
 @app.post("/api/job/<job_id>/rephrase/video")

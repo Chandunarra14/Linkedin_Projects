@@ -12,11 +12,13 @@ A local web app that cleans up a video's audio, fixes what you said, and re-voic
    ```
    pip install -r requirements.txt
    ```
-4. **Add your Sarvam API key** to the `.env` file next to `app.py`:
+4. **Add your API keys** to the `.env` file next to `app.py`:
    ```
    SARVAM_API_KEY=your_key_here
+   FISH_API_KEY=your_fish_key_here
    ```
-   You can get a key at https://dashboard.sarvam.ai. Without a key, only "Clean audio only" works.
+   - Sarvam: get a key at https://dashboard.sarvam.ai. Without it, only "Clean audio only" works.
+   - Fish Audio (optional): get a key at https://fish.audio (API Keys page). Without it, the Fish option is hidden.
 5. **Start the app:**
    ```
    python app.py
@@ -91,6 +93,42 @@ Models: speech-to-text **saaras:v4**, rewriting **sarvam-105b**, your voice **vo
 
 **Jobs survive a refresh or restart.** Each job is saved as `job.json` in its folder. The page remembers the last job (address `#job=<id>`, or **Reopen it** on the upload card). If the app stopped while a step was running, the job reopens with a message asking you to run that step again.
 
+## Fish Audio (second voice provider)
+
+Every place you pick a voice has a **Voice provider** dropdown: **Sarvam clone**, **Sarvam stock voice**, or **Fish Audio clone**. Natural edit offers the two clone options. Fish works in all three speech modes:
+- **Fix words + re-voice:** each line in your Fish voice.
+- **Natural edit:** each patched word gets 3 Fish takes, fitted and loudness-matched exactly like the Sarvam patches.
+- **Rephrase full transcript:** sentence-by-sentence audio, cached by text + provider + voice + settings.
+
+**Models**
+
+| Model | Cost | Notes |
+|---|---|---|
+| `s3-pro-free` (default) | Free, under Fish's fair-use limits | Fish's current model. The old `s2.1-pro-free` is retired; Fish now routes it to this one. |
+| `s3-pro` | $15 per 1M bytes of text (about 12 hours of speech) | Same model, paid, with no fair-use limits. Needs API credit. |
+| `s2.1-pro` | Same price | Older model. The only one where temperature and top-p change the sound. |
+
+**Your voice**
+- The app builds a sample from up to 2 minutes of this video's **original** audio, cleaned lightly (highpass 80 Hz and loudness only, no noise reduction).
+- It uses the word timings to cut out fillers and long pauses, then splits the speech into 15–28 s clips, each with its transcript.
+- **Saved voice (default):** the app creates a private Fish voice from these clips once and stores its id in the job folder (`fish_sample/meta.json`). Later runs reuse it.
+- **Reference clip:** sends the best clip and its transcript with every request instead.
+- **Upload a voice sample:** a separate clean recording (1–3 minutes), cleaned the same way. It's split into clips and transcribed with saaras:v4, then saved in `voices/` so you can use it with any video.
+
+**Settings**
+- **Speed:** 0.7–1.3x.
+- **Text normalisation:** reads numbers and dates naturally.
+- **Temperature and top-p:** shown only for `s2.1-pro`. Fish says S3 Pro accepts them but ignores them.
+- **Pronunciation fixes:** swapped into the text before sending. This matches Fish's own "alias" pronunciation rules; the Fish Python SDK doesn't support its dictionaries yet.
+
+**Compare voices** (Rephrase screen) voices the same first 3 sentences with Sarvam clone and with Fish clone, side by side. The files are saved in the job folder.
+
+**Limits and errors**
+- On the $0 plan, Fish allows 5 requests at the same time. It publishes no numbers for the free model's fair-use limit.
+- A rate-limit (429) or server error is retried 3 times with waits of 2, 5 and 10 s, then shown as a clear message. The app never switches to Sarvam on its own.
+- A paid model with no credit (402) says so straight away.
+- Every result shows which provider and model made it: the Rephrase audio, each Natural edit patch, the Fix words + re-voice result, and `edit_list.json`.
+
 ## What's different from what was asked, and why
 
 - **No per-word confidence.** Sarvam's speech-to-text doesn't return a confidence score for each word. "Check this" flags words with suspicious timing instead: words that couldn't be timed, very short words, or unusually long words.
@@ -111,6 +149,15 @@ Models: speech-to-text **saaras:v4**, rewriting **sarvam-105b**, your voice **vo
 - **Rephrase: the fact check can't catch every new claim.** It catches changed or added names and numbers. A made-up sentence without either, like "it's lightweight and end-to-end", is blocked only by the instruction to the AI. Read the rephrased side before you publish.
 - **Rephrase: "changed" means the text changed.** If you change the voice or pace, every sentence needs remaking. The page says so, and **Generate audio** remakes them all.
 - **Rephrase videos have stereo audio.** ffmpeg 9.1's AAC encoder can freeze on mono audio at 192k, so the two Rephrase videos use stereo.
+- **Fish: `s2.1-pro-free` no longer exists as its own model.** Fish routes it to `s3-pro-free`, so that's the default. The paid choices are `s3-pro` and `s2.1-pro`.
+- **Fish: pronunciation fixes are text substitution.** Fish has pronunciation dictionaries, but the official Python SDK (1.11) can't send them, so the replacement is done in the text. That's what Fish's "alias" entries do too.
+- **Fish: no "fit into N seconds" option.** Sarvam can stretch a Natural edit take to fit the gap; Fish can't. So the 3 Fish takes are:
+  - natural speed;
+  - speed set to fit the gap;
+  - that speed again, with a different clip of your voice when using reference clips (otherwise a fresh take of the saved voice).
+
+  Fish speed is generated, not stretched, so it doesn't count toward the 0.85–1.15x limit. The "never squeeze" rule still applies.
+- **Fish: Fix words + re-voice uses whole lines for the voice sample.** That mode has no word timings, so fillers can't be cut out of the sample there. The other two modes cut them.
 - **Lip-sync isn't built yet.** The toggle is there but disabled. This laptop has no NVIDIA GPU, so local models are slow or won't run. You need to pick an option first: a paid API (sync.so lipsync-2 or 2-pro, about $0.10–0.17 per patched word) or local Wav2Lip (free, but blurry and non-commercial only).
 
 ## Tests
@@ -121,8 +168,10 @@ No API calls are made. The tests use a fake Sarvam client and synthetic videos.
 python tests/test_flow.py      # Clean audio only and Fix words + re-voice
 python tests/test_natural.py   # Natural edit
 python tests/test_rephrase.py  # Rephrase full transcript
+python tests/test_fish.py      # Fish Audio in all modes (fake Fish client)
 ```
 
 ## Notes
 
 - Your files are stored in `jobs/` on your machine. Delete that folder any time to free space.
+- Uploaded voice samples are in `voices/`. Saved Fish voices stay in your Fish account (private) until you delete them on fish.audio.

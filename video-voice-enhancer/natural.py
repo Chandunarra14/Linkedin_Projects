@@ -961,7 +961,13 @@ def final_tokens(words, edits, removed):
     return out
 
 
-def build(job, client, req, progress):
+SARVAM_LABEL = "Sarvam voice cloning"
+
+
+def build(job, client, req, progress, takes_fn=None, voice=None):
+    """takes_fn(text, window) -> (3 takes, index of the server-stretched take or None) swaps in
+    another voice provider; voice = {"label", "provider", "model"} describes it in the report."""
+    voice = voice or {"label": SARVAM_LABEL, "provider": "Sarvam", "model": "voice cloning"}
     folder = Path(job["dir"])
     words, info = job["words"], job["video_info"]
     edits = {k: v for k, v in (req.get("edits") or {}).items() if v}
@@ -992,13 +998,16 @@ def build(job, client, req, progress):
     files = set()
     patch_report = []
     if patches:
-        if language not in job["clone_langs"]:
-            raise RuntimeError(f"Voice cloning doesn't support '{language}'. "
-                               f"Supported: {', '.join(job['clone_langs'])}.")
-        refs_t = job.get("references") or pick_references(words, track, total)
-        job["references"] = refs_t
-        refs = [cut_wav(folder / "base.wav", a, b, folder / f"reference{n}.wav")
-                for n, (a, b) in enumerate(refs_t)]
+        if takes_fn is None:
+            if language not in job["clone_langs"]:
+                raise RuntimeError(f"Voice cloning doesn't support '{language}'. "
+                                   f"Supported: {', '.join(job['clone_langs'])}.")
+            refs_t = job.get("references") or pick_references(words, track, total)
+            job["references"] = refs_t
+            refs = [cut_wav(folder / "base.wav", a, b, folder / f"reference{n}.wav")
+                    for n, (a, b) in enumerate(refs_t)]
+            # Sarvam: take 2 is fitted to the window by the server (a stretch).
+            takes_fn = lambda text, window: (generate_takes(client, text, refs, language, window), 1)  # noqa: E731
         tone = room_tone(words, track, total)
         cache = job.setdefault("take_cache", {})
         for n, p in enumerate(patches):
@@ -1006,19 +1015,21 @@ def build(job, client, req, progress):
             window = p["end"] - p["start"]
             nxt = words[p["last"] + 1]["start"] if p["last"] + 1 < len(words) else total
             room_after = max(0.0, nxt - p["end"] - 0.08)
-            ckey = f"{p['key']}|{text}"
+            ckey = f"{voice['label']}|{p['key']}|{text}"
             if ckey not in cache:
-                progress(f"Generating patch {n + 1}/{len(patches)} (3 takes with your voice)…")
-                cache[ckey] = [t.tobytes() for t in generate_takes(client, text, refs, language, window)]
-            takes = [array.array("h", t) for t in cache[ckey]]
+                progress(f"Generating patch {n + 1}/{len(patches)} (3 takes, {voice['label']})…")
+                made, stretched = takes_fn(text, window)
+                cache[ckey] = {"takes": [t.tobytes() for t in made], "stretched": stretched}
+            takes = [array.array("h", t) for t in cache[ckey]["takes"]]
+            stretched = cache[ckey]["stretched"]
 
             progress(f"Fitting patch {n + 1}/{len(patches)}…")
             original = track.slice(p["start"] - 0.5, p["end"] + 0.5)
             target_db, target_pitch = active_db(original), pitch_hz(track.slice(p["start"], p["end"]))
             options = []
             for k, take in enumerate(takes):
-                # Only take 2 is time-stretched by the server; takes 1 and 3 are natural speech.
-                natural_len = (len(takes[0]) if k == 1 else len(take)) / RATE
+                # Only a server-stretched take counts against the speed limit; others are natural speech.
+                natural_len = (len(takes[0]) if k == stretched else len(take)) / RATE
                 fitted, slot, meta = fit_take(take, window, room_after, natural_len)
                 pre_db = active_db(fitted)
                 gain = max(-12.0, min(12.0, target_db - pre_db))
@@ -1069,6 +1080,7 @@ def build(job, client, req, progress):
                 "tempo": meta["tempo"], "length_diff_pct": round(meta["length_diff"] * 100, 1),
                 "loud_diff": options[pick]["loud_diff"], "pitch_diff": options[pick]["pitch_diff"],
                 "best": best, "chosen": pick, "warnings": warnings, "applied": applied,
+                "voice": voice["label"], "provider": voice["provider"], "model": voice["model"],
                 "takes": [{"file": f"patch{n}_take{k}.wav", "score": round(o["score"], 3), "fits": o["meta"]["fits"],
                            "length_diff_pct": round(o["meta"]["length_diff"] * 100, 1),
                            "loud_diff": o["loud_diff"], "pitch_diff": o["pitch_diff"]}
@@ -1119,6 +1131,7 @@ def build(job, client, req, progress):
     for c in cuts:
         c["new_time"] = round(mapper(c["a"]), 3)
     report = {
+        "voice": voice,
         "length_before": round(total, 3), "length_after": round(new_total, 3),
         "patches": patch_report,
         "cuts": [{k: c.get(k) for k in ("key", "kind", "word", "words", "a", "b", "gap_before",
@@ -1134,7 +1147,7 @@ def build(job, client, req, progress):
     }
     plan = {"segs": segs, "D": D, "fps_str": fps_str, "graph": graph, "total": total,
             "new_total": new_total, "patches": patch_report, "cuts": [c for c in report["cuts"]],
-            "edits": edits, "settings": settings, "removed": sorted(removed)}
+            "edits": edits, "settings": settings, "removed": sorted(removed), "voice": voice}
     srt = make_srt(words, edits, removed, mapper, patches)
     return report, plan, files, srt
 
@@ -1225,8 +1238,10 @@ def export(job, progress):
     edit_list = {
         "source": job["video_name"], "length_before": plan["total"], "length_after": plan["new_total"],
         "frame_rate": plan["fps_str"], "settings": plan["settings"],
-        "patches": [{k: p[k] for k in ("key", "original", "text", "start", "window", "slot", "tempo",
-                                        "length_diff_pct", "loud_diff", "chosen", "warnings")}
+        "voice": plan.get("voice"),
+        "patches": [{k: p.get(k) for k in ("key", "original", "text", "start", "window", "slot", "tempo",
+                                            "length_diff_pct", "loud_diff", "chosen", "warnings",
+                                            "provider", "model", "voice")}
                     for p in plan["patches"]],
         "cuts": [c for c in plan["cuts"] if not c.get("undone")],
         "undone_cuts": [c["key"] for c in plan["cuts"] if c.get("undone")],
