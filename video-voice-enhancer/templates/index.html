@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Voice Enhancer</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2328; --muted: #656d76; --line: #e3e6ea;
+    --accent: #0f766e; --accent-soft: #e6f4f2; --danger: #b42318; --danger-soft: #fdecea;
+    --warn: #8a5a00; --warn-soft: #fff4d6; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 90px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  .step { background: var(--accent); color: #fff; border-radius: 50%; width: 26px; height: 26px;
+          display: inline-grid; place-items: center; font-size: 13px; flex: none; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+          padding: 20px; margin-bottom: 18px; }
+  .hidden { display: none !important; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 6px; }
+  .hint { color: var(--muted); font-weight: 400; font-size: 13px; }
+  select, textarea, input[type=file] { width: 100%; font: inherit; color: inherit; }
+  select, textarea, input[type=number], input[type=text] {
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: #fff; font: inherit; }
+  input[type=number] { width: 80px; padding: 6px 8px; }
+  textarea { resize: vertical; min-height: 80px; }
+  select:focus, textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choice { position: relative; margin: 0; }
+  .choice input { position: absolute; opacity: 0; }
+  .choice span { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px;
+                 cursor: pointer; font-weight: 500; }
+  .choice input:checked + span { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .choice input:focus-visible + span { outline: 2px solid var(--accent); }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 500; margin-top: 14px; }
+  .check input { accent-color: var(--accent); width: 17px; height: 17px; }
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+           background: #fff; padding: 9px 16px; color: inherit; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+                   margin-top: 18px; padding: 11px 22px; }
+  button.small { padding: 4px 10px; font-size: 13px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: 13px; }
+  .banner { background: #fff7e6; border: 1px solid #f5d9a6; color: #7a4b00; border-radius: var(--radius);
+            padding: 12px 16px; margin-bottom: 18px; }
+  .banner code { background: #fff; padding: 1px 5px; border-radius: 5px; }
+
+  /* Status bar sticks to the bottom so progress is always visible. */
+  #status { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10;
+            width: min(680px, calc(100% - 24px)); background: #1f2328; color: #fff;
+            border-radius: 12px; padding: 12px 16px; display: flex; gap: 12px; align-items: center;
+            box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+  #status.error { background: var(--danger-soft); color: var(--danger); border: 1px solid #f3b8b2; }
+  #status.done { background: var(--accent); }
+  #status .msg { flex: 1; word-break: break-word; }
+  #status .close { background: transparent; border: 0; color: inherit; padding: 0 4px; font-size: 18px; }
+  .spinner { width: 18px; height: 18px; border: 2.5px solid rgba(255,255,255,.3); border-top-color: #fff;
+             border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Review: video stays in view while the list scrolls. */
+  .review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .review .player { position: sticky; top: 12px; }
+  video { width: 100%; border-radius: 10px; background: #000; display: block; }
+  .scroll { max-height: 70vh; overflow-y: auto; padding-right: 4px; }
+  #segments { display: flex; flex-direction: column; gap: 10px; }
+  .seg { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .seg-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .ts { background: var(--accent-soft); color: var(--accent); border: 0; padding: 3px 9px; font-size: 13px;
+        font-weight: 600; font-variant-numeric: tabular-nums; }
+  .del { border: 0; color: var(--muted); padding: 2px 8px; font-size: 13px; }
+  .del:hover { color: var(--danger); background: var(--danger-soft); }
+  .seg textarea { min-height: 56px; }
+  .heard { color: var(--muted); font-size: 13px; margin-top: 5px; }
+  .flagline { color: var(--warn); background: var(--warn-soft); font-size: 13px; margin-top: 6px;
+              padding: 4px 8px; border-radius: 8px; }
+  .meta { color: var(--muted); font-size: 14px; margin: -6px 0 14px; }
+  .warn { color: var(--danger); font-size: 14px; margin-top: 10px; }
+
+  /* Word editor (natural edit) */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .sentence { margin: 0 0 12px; line-height: 2.1; }
+  .chip { display: inline; padding: 3px 6px; border-radius: 7px; cursor: pointer; border: 1px solid transparent;
+          user-select: none; white-space: nowrap; }
+  .chip:hover { background: #eef0f2; }
+  .chip.edited { background: var(--accent-soft); color: var(--accent); border-color: #9bd3cb; font-weight: 600; }
+  .chip.pron { border-style: dashed; border-color: var(--accent); }
+  .chip.flagged { background: var(--warn-soft); color: var(--warn); border-color: #f0d28c; }
+  .chip.filler { color: #9aa1a8; text-decoration: line-through; }
+  .chip.removed { color: #9aa1a8; text-decoration: line-through; font-style: italic; }
+  .chip.focus { outline: 3px solid var(--accent); }
+  .pause { display: inline-block; font-size: 12px; color: var(--muted); border: 1px dashed var(--line);
+           border-radius: 6px; padding: 0 5px; margin: 0 3px; cursor: pointer; line-height: 1.6; }
+  .pause.keep { border-style: solid; border-color: var(--accent); color: var(--accent); }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+  .suggestion { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; }
+  .suggestion .old { color: var(--muted); text-decoration: line-through; }
+  .suggestion .actions { margin-top: 6px; display: flex; gap: 6px; }
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 18px; font-size: 14px; }
+  .rules div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; width: min(440px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.25); }
+  dialog input[type=text] { width: 100%; }
+  .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+
+  /* Report */
+  .checks { display: grid; gap: 6px; font-size: 14px; }
+  .ok::before { content: "✓ "; color: var(--accent); font-weight: 700; }
+  .bad::before { content: "⚠ "; color: var(--warn); font-weight: 700; }
+  .patch { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; font-size: 14px; }
+  .patch audio { width: 100%; height: 34px; }
+  .takes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+  .take { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .take label { margin: 0 0 4px; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .wlist { margin: 6px 0 0; padding-left: 18px; color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; }
+
+  .pace { display: flex; gap: 12px; align-items: center; }
+  .pace input { flex: 1; accent-color: var(--accent); }
+  .pace output { font-variant-numeric: tabular-nums; min-width: 42px; font-weight: 600; }
+
+  .downloads { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .downloads a { text-decoration: none; color: var(--accent); border: 1px solid var(--accent);
+                 border-radius: 10px; padding: 9px 16px; font-weight: 600; }
+  .downloads a:hover { background: var(--accent-soft); }
+  #result video, #reportVideo { max-height: 70vh; }
+
+  /* Model names next to buttons */
+  .model { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
+
+  /* Rephrase full transcript */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 14px; }
+  .toolbar button.primary { margin-top: 0; }
+  .rp-head, .rp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+  .rp-head { position: sticky; top: 0; background: var(--card); padding: 8px 0; z-index: 1;
+             border-bottom: 1px solid var(--line); }
+  .rp-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .rp-row textarea { min-height: 90px; field-sizing: content; }
+  .rp-sents { margin-top: 6px; display: grid; gap: 4px; font-size: 13px; }
+  .rp-sent { display: flex; gap: 6px; align-items: flex-start; }
+  .rp-sent .txt { flex: 1; padding: 2px 4px; border-radius: 5px; }
+  .rp-sent.changed .txt { background: var(--warn-soft); }
+  .badge { font-size: 11px; background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+  mark { background: #ffe08a; padding: 0 3px; border-radius: 4px; }
+  .ver { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; flex-wrap: wrap; }
+  .preview { white-space: pre-wrap; border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+             margin-top: 8px; font-size: 14px; background: #fafbfc; }
+  #rpAudioResult audio { width: 100%; margin-top: 14px; }
+
+  @media (max-width: 820px) {
+    .rp-head, .rp-row { grid-template-columns: 1fr; }
+    .review, .row, .pair { grid-template-columns: 1fr; }
+    .review .player { position: static; }
+    .scroll { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Video Voice Enhancer</h1>
+  <p class="sub">Clean up your video's audio, fix what you said, and re-voice it.</p>
+
+  <div id="keyBanner" class="banner hidden">
+    <strong>No Sarvam API key found.</strong> Add <code>SARVAM_API_KEY=your_key</code> to the
+    <code>.env</code> file next to <code>app.py</code>, then reload this page.
+    "Clean audio only" still works without a key.
+  </div>
+
+  <!-- 1. Upload -->
+  <section class="card" id="uploadCard">
+    <h2><span class="step">1</span>Upload your video</h2>
+    <form id="uploadForm">
+      <input type="file" id="video" name="video" accept="video/*" required>
+
+      <label>What should we do?</label>
+      <div class="choices">
+        <label class="choice"><input type="radio" name="mode" value="natural" checked><span>Natural edit (keep my real voice)</span></label>
+        <label class="choice"><input type="radio" name="mode" value="rephrase"><span>Rephrase full transcript</span></label>
+        <label class="choice"><input type="radio" name="mode" value="revoice"><span>Fix words + re-voice</span></label>
+        <label class="choice"><input type="radio" name="mode" value="clean"><span>Clean audio only</span></label>
+      </div>
+      <p class="hint" id="modeHint"></p>
+
+      <div id="revoiceOptions">
+        <label for="language">Spoken language</label>
+        <select id="language" name="language"></select>
+
+        <label for="wordFixes">Word fixes <span class="hint">one per line: heard wrong =&gt; correct word</span></label>
+        <textarea id="wordFixes" name="word_fixes" placeholder="sarvam ai => Sarvam AI&#10;post gress => PostgreSQL"></textarea>
+
+        <label class="check" id="aiCleanupBox"><input type="checkbox" id="aiCleanup" checked>
+          Smart cleanup <span class="hint" id="cleanupHint">(removes "umm", "uh", repeats; fixes grammar)</span></label>
+      </div>
+
+      <button class="primary" type="submit" id="uploadBtn">Upload and start</button><span class="model" id="uploadModel"></span>
+    </form>
+    <p class="hint hidden" id="resumeBox">You have an earlier job on this computer.
+      <button class="link" id="resumeBtn" type="button">Reopen it</button></p>
+  </section>
+
+  <!-- 2. Review -->
+  <section class="card hidden" id="reviewCard">
+    <h2><span class="step">2</span><span id="reviewTitle">Review and edit the lines</span></h2>
+    <p class="meta" id="reviewMeta"></p>
+    <div class="review">
+      <div class="player"><video id="original" controls preload="metadata"></video></div>
+      <div class="scroll">
+        <div id="segments"></div>
+        <div id="wordEditor" class="hidden">
+          <div class="legend">
+            <span><span class="sw" style="background:var(--accent-soft);border:1px solid #9bd3cb"></span>edited</span>
+            <span><span class="sw" style="background:var(--warn-soft);border:1px solid #f0d28c"></span>check this</span>
+            <span><s>filler</s> will be cut</span>
+            <span><span class="pause">0.9s</span> long pause (click to keep)</span>
+          </div>
+          <p class="hint">Click a word to hear it. Double-click to change it or fix its pronunciation.</p>
+          <div id="suggestions"></div>
+          <div id="words"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2b. Rephrase full transcript -->
+  <section class="card hidden" id="rephraseCard">
+    <h2><span class="step">2</span>Rephrase your transcript</h2>
+    <p class="meta" id="rpMeta"></p>
+    <div class="toolbar">
+      <span><button class="primary" id="rpRun">Rephrase</button><span class="model">sarvam-105b</span></span>
+      <span><button id="rpAgain">Rephrase again</button><span class="model">sarvam-105b</span></span>
+      <span><button id="rpCasual">More casual</button><span class="model">sarvam-105b</span></span>
+      <span><button id="rpPro">More professional</button><span class="model">sarvam-105b</span></span>
+      <span><button id="rpShorter">Shorter</button><span class="model">sarvam-105b</span></span>
+    </div>
+    <div id="rpNotes"></div>
+    <p class="hint">Both sides are editable any time and save automatically. Names, titles, companies,
+      tools and numbers are checked: if the rewrite changes one, your own wording is kept for that paragraph.</p>
+    <div class="rp-head">
+      <div><strong>Your original</strong> <span class="hint">transcript from saaras:v4; fix misheard words or delete lines</span>
+        <button class="link" id="rpReset" type="button">Reset original</button></div>
+      <div><strong>Rephrased</strong> <span class="hint" id="rpCounts"></span></div>
+    </div>
+    <div id="rpRows"></div>
+    <p class="hint" id="rpSaved"></p>
+    <details id="rpVersions">
+      <summary id="rpVersionsSummary">Version history</summary>
+      <div id="rpVersionList"></div>
+      <div id="rpPreview" class="preview hidden"></div>
+    </details>
+  </section>
+
+  <!-- 3a. Voice (classic re-voice) -->
+  <section class="card hidden" id="voiceCard">
+    <h2><span class="step">3</span><span id="voiceTitle">Choose a voice</span></h2>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="voiceType" value="clone" checked><span>My own voice (clone)</span></label>
+      <label class="choice"><input type="radio" name="voiceType" value="stock"><span>Sarvam voice</span></label>
+    </div>
+
+    <div class="row" id="stockOptions">
+      <div>
+        <label for="model">Model</label>
+        <select id="model">
+          <option value="bulbul:v3">bulbul:v3</option>
+          <option value="bulbul:v4-flash">bulbul:v4-flash</option>
+        </select>
+      </div>
+      <div>
+        <label for="speaker">Speaker</label>
+        <select id="speaker"></select>
+      </div>
+    </div>
+
+    <label for="pace">Pace</label>
+    <div class="pace">
+      <input type="range" id="pace" min="0.7" max="1.4" step="0.05" value="1">
+      <output id="paceOut">1.00x</output>
+    </div>
+
+    <div id="pronsBox">
+      <label for="prons">Pronunciation fixes <span class="hint">one per line: word = how it should sound</span></label>
+      <textarea id="prons" placeholder="SQL = sequel&#10;GIF = jif"></textarea>
+    </div>
+
+    <p class="warn hidden" id="voiceWarn"></p>
+    <div id="classicGenerate">
+      <button class="primary" id="generateBtn">Generate new voice</button><span class="model voiceModel"></span>
+    </div>
+    <div id="rpAudio" class="hidden">
+      <p class="hint">Each sentence is voiced separately and joined with short pauses (0.25 s between sentences,
+        0.6 s between paragraphs), then levelled to -16 LUFS. Sentences you haven't changed are reused.</p>
+      <p class="hint hidden" id="rpVoiceHint"></p>
+      <div class="toolbar">
+        <span><button class="primary" id="rpGenerate">Generate audio</button><span class="model voiceModel"></span></span>
+        <span><button class="primary hidden" id="rpRegenChanged">Regenerate changed sentences</button></span>
+      </div>
+      <div id="rpAudioResult"></div>
+    </div>
+  </section>
+
+  <!-- 3b. Natural edit settings -->
+  <section class="card hidden" id="naturalCard">
+    <h2><span class="step">3</span>Pauses, fillers and pronunciation</h2>
+    <h3>Smart pause trimming</h3>
+    <div class="rules">
+      <div>Inside a sentence, gaps over <input type="number" id="r_inside_gap" step="0.05" min="0.1"> s → <input type="number" id="r_inside_target" step="0.05" min="0.1"> s</div>
+      <div>Between sentences, gaps over <input type="number" id="r_between_gap" step="0.05" min="0.1"> s → <input type="number" id="r_between_target" step="0.05" min="0.1"> s</div>
+      <div>Never shorter than <input type="number" id="r_min_gap" step="0.05" min="0.05"> s</div>
+    </div>
+    <label class="check"><input type="checkbox" id="r_keep_questions"> Keep pauses after questions</label>
+    <label class="check"><input type="checkbox" id="r_remove_fillers"> Remove fillers ("um", "uh", repeated words) when the cut is clean</label>
+    <p class="hint">Pauses you mark "keep" in the transcript are never trimmed.</p>
+
+    <label for="natProns">Pronunciation fixes <span class="hint">word = how it should sound. Applies only to edited or "fix pronunciation" words.</span></label>
+    <textarea id="natProns" placeholder="SQL = sequel"></textarea>
+
+    <label class="check"><input type="checkbox" id="lipsync" disabled>
+      Lip-sync patched words <span class="hint">(not set up yet: choose a lip-sync option first, see README)</span></label>
+
+    <p class="warn hidden" id="naturalWarn"></p>
+    <button class="primary" id="buildBtn">Build preview + quality check</button><span class="model">voice cloning + saaras:v4</span>
+  </section>
+
+  <!-- 4a. Quality report (natural edit) -->
+  <section class="card hidden" id="reportCard">
+    <h2><span class="step">4</span>Quality check</h2>
+    <video id="reportVideo" controls></video>
+    <div id="report"></div>
+    <p class="hint" id="dirtyHint"></p>
+    <button class="primary" id="rebuildBtn" disabled>Rebuild with my changes</button>
+    <button class="primary" id="exportBtn" disabled>Export</button>
+  </section>
+
+  <!-- 4c. Rephrase: optional video -->
+  <section class="card hidden" id="rpVideoCard">
+    <h2><span class="step">4</span>Make a video (optional)</h2>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="rpKind" value="voiceover" checked><span>Voiceover on my video</span></label>
+      <label class="choice"><input type="radio" name="rpKind" value="captions"><span>Audio + captions</span></label>
+    </div>
+    <p class="warn" id="rpLipWarn">Your lips won't match the new audio. The video is trimmed, or looped, to the audio's length.</p>
+    <div id="rpOrientBox" class="hidden">
+      <label for="rpOrient">Shape</label>
+      <select id="rpOrient" style="max-width:320px">
+        <option value="vertical">Vertical 1080×1920 (Reels, Shorts)</option>
+        <option value="horizontal">Horizontal 1920×1080 (YouTube, LinkedIn)</option>
+      </select>
+    </div>
+    <button class="primary" id="rpMakeVideo">Make video</button><span class="model">ffmpeg, no API</span>
+    <div id="rpVideoResult"></div>
+  </section>
+
+  <!-- 4b / 5. Result -->
+  <section class="card hidden" id="resultCard">
+    <h2><span class="step" id="resultStep">4</span>Your result</h2>
+    <div id="result"></div>
+  </section>
+</main>
+
+<dialog id="wordDialog">
+  <form method="dialog" id="wordForm">
+    <strong id="dlgTitle"></strong>
+    <p class="hint" id="dlgInfo"></p>
+    <label for="dlgReplace">Replace with <span class="hint">(one or more words; leave as is to keep)</span></label>
+    <input type="text" id="dlgReplace" autocomplete="off">
+    <label class="check"><input type="checkbox" id="dlgPron"> Fix pronunciation (re-speak this word in my voice)</label>
+    <label class="check"><input type="checkbox" id="dlgKeep"> Keep the pause after this word</label>
+    <div class="dlg-actions">
+      <button type="button" id="dlgRemove">Remove word</button>
+      <button type="button" id="dlgReset">Reset</button>
+      <button type="button" id="dlgCancel">Cancel</button>
+      <button type="submit" class="primary" style="margin:0" id="dlgSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="status" class="hidden" role="status" aria-live="polite">
+  <div class="spinner" id="spinner"></div>
+  <div class="msg" id="statusMsg"></div>
+  <button class="close hidden" id="statusClose" aria-label="Close">×</button>
+</div>
+
+<script>
+const CONFIG = {{ config|tojson }};
+const $ = (id) => document.getElementById(id);
+let jobId = null, job = null, segments = [], pollTimer = null, lastStatus = null;
+// Natural edit state
+let words = [], edits = {}, keep = new Set(), suggestions = [], undoneCuts = new Set(), chosenTakes = {};
+let dirty = false, dlgWord = null, stopAt = null;
+
+// Escape user text before putting it into HTML.
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+const langName = (code) => CONFIG.lang_names[(code || "").split("-")[0]] || code;
+function fmtTime(t) {
+  const m = Math.floor(t / 60), s = (t % 60).toFixed(1).padStart(4, "0");
+  return `${m}:${s}`;
+}
+const fileUrl = (name, extra = "") => `/api/job/${jobId}/file/${encodeURIComponent(name)}${extra}`;
+const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
+
+// ---- Status bar
+function showStatus(text, kind = "busy") {
+  $("status").classList.remove("hidden", "error", "done");
+  if (kind !== "busy") $("status").classList.add(kind);
+  $("spinner").classList.toggle("hidden", kind !== "busy");
+  $("statusClose").classList.toggle("hidden", kind === "busy");
+  $("statusMsg").textContent = text;
+}
+$("statusClose").onclick = () => $("status").classList.add("hidden");
+
+// ---- Setup
+if (!CONFIG.has_key) $("keyBanner").classList.remove("hidden");
+$("language").innerHTML = '<option value="unknown">Auto-detect</option>' +
+  CONFIG.tts_langs.map((c) => `<option value="${esc(c)}">${esc(langName(c))} (${esc(c)})</option>`).join("");
+$("language").value = "en-IN";
+
+const MODE_HINTS = {
+  natural: "Keeps your original recording. Only the words you change are re-spoken in your cloned voice; long pauses and fillers are trimmed.",
+  revoice: "Re-voices every line with your cloned voice or a Sarvam voice.",
+  clean: "Just reduces noise and levels the volume. No API key needed.",
+  rephrase: "Rewrites everything you said into a smooth, confident script, then voices it in your cloned voice or a Sarvam voice. Optionally makes a video.",
+};
+function syncMode() {
+  const mode = document.querySelector("input[name=mode]:checked").value;
+  show("revoiceOptions", mode !== "clean");
+  $("modeHint").textContent = MODE_HINTS[mode];
+  show("aiCleanupBox", mode !== "rephrase");
+  $("uploadModel").textContent = mode === "clean" ? "ffmpeg, no API" : "speech-to-text: saaras:v4";
+  $("cleanupHint").textContent = mode === "natural"
+    ? "(suggests removing fillers and fixing grammar; you accept or reject each suggestion)"
+    : '(removes "umm", "uh", repeats; fixes grammar)';
+}
+document.querySelectorAll("input[name=mode]").forEach((r) => (r.onchange = syncMode));
+
+// ---- 1. Upload (XHR so we can show upload progress for big files)
+$("uploadForm").onsubmit = (e) => {
+  e.preventDefault();
+  const file = $("video").files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("video", file);
+  fd.append("mode", document.querySelector("input[name=mode]:checked").value);
+  fd.append("language", $("language").value);
+  fd.append("word_fixes", $("wordFixes").value);
+  fd.append("ai_cleanup", $("aiCleanup").checked ? "1" : "0");
+
+  ALL_CARDS.forEach((id) => show(id, false));
+  rp = null;
+  $("uploadBtn").disabled = true;
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/upload");
+  xhr.upload.onprogress = (ev) => {
+    if (ev.lengthComputable) showStatus(`Uploading ${Math.round((ev.loaded / ev.total) * 100)}%…`);
+  };
+  xhr.onload = () => {
+    $("uploadBtn").disabled = false;
+    let data = {};
+    try { data = JSON.parse(xhr.responseText); } catch { data = { error: `Upload failed (${xhr.status})` }; }
+    if (xhr.status !== 200) return showStatus(data.error || "Upload failed.", "error");
+    openJob(data.job_id);
+  };
+  xhr.onerror = () => { $("uploadBtn").disabled = false; showStatus("Upload failed: network error.", "error"); };
+  showStatus("Uploading 0%…");
+  xhr.send(fd);
+};
+
+// ---- Jobs are saved on disk, so the page can reopen one after a refresh or app restart.
+const ALL_CARDS = ["reviewCard", "rephraseCard", "voiceCard", "naturalCard", "reportCard", "rpVideoCard", "resultCard"];
+function openJob(id) {
+  jobId = id;
+  history.replaceState(null, "", `#job=${id}`);
+  localStorage.setItem("lastJob", id);
+  show("resumeBox", false);
+  lastStatus = null;
+  startPolling();
+}
+$("resumeBtn").onclick = () => openJob(localStorage.getItem("lastJob"));
+
+// ---- Polling
+function startPolling() {
+  clearInterval(pollTimer);
+  poll();
+  pollTimer = setInterval(poll, 1200);
+}
+async function poll() {
+  try {
+    const res = await fetch(`/api/job/${jobId}`);
+    const data = await res.json();
+    if (res.status === 404) { localStorage.removeItem("lastJob"); history.replaceState(null, "", location.pathname); }
+    if (!res.ok) throw new Error(data.error || `Status check failed (${res.status})`);
+    job = data;
+  } catch (err) {
+    clearInterval(pollTimer);
+    return showStatus(err.message, "error");
+  }
+  const changed = job.status !== lastStatus;
+  lastStatus = job.status;
+  const natural = job.settings.mode === "natural";
+  if (job.rephrase && job.status !== "error") return pollRephrase(changed);
+
+  if (job.status === "error") {
+    clearInterval(pollTimer);
+    ["generateBtn", "buildBtn"].forEach((id) => ($(id).disabled = false));
+    syncReportButtons();
+    return showStatus(job.error || "Something went wrong.", "error");
+  }
+  if (job.status === "review") {
+    clearInterval(pollTimer);
+    showStatus(natural ? "Transcript ready. Fix any words below." : "Transcript ready. Review the lines below.", "done");
+    if (changed) natural ? renderNaturalReview() : renderReview();
+    return;
+  }
+  if (job.status === "report") {
+    clearInterval(pollTimer);
+    $("buildBtn").disabled = false;
+    showStatus("Preview ready. Check the quality report, then export.", "done");
+    if (changed) renderReport();
+    return;
+  }
+  if (job.status === "done") {
+    clearInterval(pollTimer);
+    $("generateBtn").disabled = false;
+    showStatus(job.progress || "Done.", "done");
+    if (changed) renderResult();
+    return;
+  }
+  showStatus(job.progress || "Working…");
+}
+
+function showReviewShell(title) {
+  $("original").src = fileUrl(job.source);
+  $("reviewTitle").textContent = title;
+  show("reviewCard");
+}
+
+// Play part of the original video, stopping automatically.
+function playRange(start, end) {
+  const v = $("original");
+  v.currentTime = Math.max(0, start);
+  stopAt = end;
+  v.play();
+}
+$("original").addEventListener("timeupdate", () => {
+  if (stopAt !== null && $("original").currentTime >= stopAt) { $("original").pause(); stopAt = null; }
+});
+
+// ---- 2. Review (classic line editor)
+function renderReview() {
+  segments = job.segments.map((s) => ({ ...s }));
+  showReviewShell("Review and edit the lines");
+  $("reviewMeta").textContent =
+    `${job.video_name} · ${langName(job.settings.language)} (${job.settings.language}) · ${segments.length} lines`;
+  show("segments"); show("wordEditor", false);
+  renderSegments();
+  show("voiceCard"); show("naturalCard", false);
+  voiceCardFor(false);
+  syncVoice();
+  $("reviewCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderSegments() {
+  $("segments").innerHTML = segments.map((s, i) => `
+    <div class="seg" data-i="${i}">
+      <div class="seg-top">
+        <button class="ts" data-seek="${s.start}" title="Play from here">${esc(fmtTime(s.start))} – ${esc(fmtTime(s.end))}</button>
+        <button class="del" data-del="${i}" title="Remove this line">Delete</button>
+      </div>
+      <textarea data-edit="${i}" aria-label="Line ${i + 1}">${esc(s.text)}</textarea>
+      ${s.original && s.original !== s.text ? `<div class="heard">Heard: ${esc(s.original)}</div>` : ""}
+      ${s.flag ? `<div class="flagline">${esc(s.flag)}</div>` : ""}
+    </div>`).join("") || '<p class="hint">No lines left.</p>';
+}
+
+$("segments").addEventListener("click", (e) => {
+  const seek = e.target.closest("[data-seek]");
+  if (seek) { stopAt = null; $("original").currentTime = parseFloat(seek.dataset.seek); $("original").play(); }
+  const del = e.target.closest("[data-del]");
+  if (del) { segments.splice(parseInt(del.dataset.del, 10), 1); renderSegments(); }
+});
+$("segments").addEventListener("input", (e) => {
+  if (e.target.dataset.edit !== undefined) segments[parseInt(e.target.dataset.edit, 10)].text = e.target.value;
+});
+
+// ---- 3a. Voice (classic)
+function voiceType() { return document.querySelector("input[name=voiceType]:checked").value; }
+
+function fillSpeakers() {
+  const model = $("model").value, lang = (job?.settings.language || "en-IN").split("-")[0];
+  const list = model === "bulbul:v3"
+    ? CONFIG.speakers["bulbul:v3"]
+    : CONFIG.speakers["bulbul:v4-flash"].filter((s) => s.langs.includes(lang)).map((s) => s.name);
+  $("speaker").innerHTML = list.length
+    ? list.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")
+    : '<option value="">No voices for this language</option>';
+}
+
+function currentVoice() {
+  return { type: voiceType(), model: $("model").value, speaker: $("speaker").value,
+           pace: parseFloat($("pace").value), pronunciations: $("prons").value };
+}
+// The voice card is shared: classic re-voice, or voicing the rephrased script.
+function voiceCardFor(rephraseMode) {
+  show("classicGenerate", !rephraseMode); show("pronsBox", !rephraseMode); show("rpAudio", rephraseMode);
+  $("voiceTitle").textContent = rephraseMode ? "Voice the rephrased script" : "Choose a voice";
+}
+
+function syncVoice() {
+  const stock = voiceType() === "stock";
+  show("stockOptions", stock);
+  if (stock) fillSpeakers();
+  document.querySelectorAll(".voiceModel").forEach((el) =>
+    (el.textContent = stock ? `${$("model").value} (text_to_speech)` : "voice_cloning (your voice)"));
+  if (rp) syncRpButtons();
+  // Warn early if the language can't be voiced, rather than failing after the click.
+  const lang = job?.settings.language;
+  const ok = (stock ? CONFIG.tts_langs : CONFIG.clone_langs).includes(lang);
+  $("voiceWarn").textContent = ok ? "" : `${langName(lang)} (${lang}) isn't supported for this voice type.`;
+  show("voiceWarn", !ok);
+}
+document.querySelectorAll("input[name=voiceType]").forEach((r) => (r.onchange = syncVoice));
+$("model").onchange = () => { fillSpeakers(); syncVoice(); };
+$("speaker").onchange = () => rp && syncRpButtons();
+$("pace").oninput = () => {
+  $("paceOut").textContent = `${Number($("pace").value).toFixed(2)}x`;
+  if (rp) syncRpButtons();
+};
+
+$("generateBtn").onclick = async () => {
+  const lines = segments.filter((s) => s.text.trim());
+  if (!lines.length) return showStatus("There are no lines to voice.", "error");
+  const voice = currentVoice();
+  if (voice.type === "stock" && !voice.speaker) return showStatus("Choose a speaker first.", "error");
+  $("generateBtn").disabled = true;
+  show("resultCard", false);
+  if (await post(`/api/job/${jobId}/generate`, { segments: lines, voice })) startPolling();
+  else $("generateBtn").disabled = false;
+};
+
+async function post(url, body) {
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                   body: JSON.stringify(body || {}) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    lastStatus = null;
+    return true;
+  } catch (err) {
+    showStatus(err.message, "error");
+    return false;
+  }
+}
+
+// ---- 2b. Natural edit: word editor
+const RULE_KEYS = ["inside_gap", "inside_target", "between_gap", "between_target", "min_gap"];
+function readSettings() {
+  const s = {};
+  RULE_KEYS.forEach((k) => (s[k] = parseFloat($("r_" + k).value)));
+  s.keep_questions = $("r_keep_questions").checked;
+  s.remove_fillers = $("r_remove_fillers").checked;
+  return s;
+}
+
+function renderNaturalReview() {
+  words = job.words;
+  edits = JSON.parse(JSON.stringify(job.edits || {}));
+  suggestions = (job.suggestions || []).map((s) => ({ ...s, state: "open" }));
+  keep = new Set(); undoneCuts = new Set(); chosenTakes = {};
+  const d = job.natural_defaults;
+  RULE_KEYS.forEach((k) => ($("r_" + k).value = d[k]));
+  $("r_keep_questions").checked = d.keep_questions;
+  $("r_remove_fillers").checked = d.remove_fillers;
+
+  showReviewShell("Fix the words");
+  const flagged = words.filter((w) => w.flag).length;
+  $("reviewMeta").textContent = `${job.video_name} · ${langName(job.settings.language)} · ${words.length} words` +
+    (flagged ? ` · ${flagged} to check` : "");
+  show("segments", false); show("wordEditor");
+  renderSuggestions();
+  renderWords();
+  show("voiceCard", false); show("naturalCard"); show("reportCard", false); show("resultCard", false);
+  show("rephraseCard", false); show("rpVideoCard", false);
+  const ok = CONFIG.clone_langs.includes(job.settings.language);
+  $("naturalWarn").textContent = ok ? "" :
+    `${langName(job.settings.language)} can't be voice-cloned, so word replacements won't work (pause trimming still does).`;
+  show("naturalWarn", !ok);
+  $("reviewCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function chipText(w) {
+  const e = edits[w.i];
+  if (e && e.replace !== null && e.replace !== undefined) return e.replace === "" ? w.text : e.replace;
+  return w.text;
+}
+
+function renderWords() {
+  const s = readSettings();
+  const bySentence = [];
+  words.forEach((w) => (bySentence[w.sentence] ||= []).push(w));
+  $("words").innerHTML = bySentence.map((list, n) => {
+    const flag = (job.sentence_flags || {})[n];
+    const chips = list.map((w) => {
+      const e = edits[w.i] || {};
+      const edited = e.replace !== null && e.replace !== undefined;
+      const cls = ["chip"];
+      if (edited && e.replace === "") cls.push("removed");
+      else if (edited) cls.push("edited");
+      if (e.fix_pron) cls.push("edited", "pron");
+      if (w.flag && !edited && !e.fix_pron) cls.push("flagged");
+      if (w.filler && s.remove_fillers && !edited) cls.push("filler");
+      const tip = [w.flag ? `Check this: ${w.flag}` : "", edited ? `Heard: ${w.text}` : "",
+                   e.fix_pron ? "Pronunciation will be fixed" : "", w.filler ? "Filler" : ""].filter(Boolean).join(" · ");
+      let html = `<span class="${cls.join(" ")}" data-w="${w.i}" title="${esc(tip)}">${esc(chipText(w))}</span>`;
+      const next = words[w.i + 1];
+      if (next && next.sentence === w.sentence) {
+        const gap = next.start - w.end;
+        if (gap > s.inside_gap) html += pauseTag(w.i, gap);
+      }
+      return html;
+    }).join(" ");
+    const last = list[list.length - 1], next = words[last.i + 1];
+    const tail = next && next.start - last.end > s.between_gap ? pauseTag(last.i, next.start - last.end) : "";
+    return `<p class="sentence">${chips}${tail}</p>${flag ? `<div class="flagline">${esc(flag)}</div>` : ""}`;
+  }).join("");
+}
+function pauseTag(i, gap) {
+  const k = keep.has(i);
+  return ` <span class="pause${k ? " keep" : ""}" data-pause="${i}" title="${k ? "Kept as is" : "Will be shortened. Click to keep."}">${k ? "keep " : ""}${gap.toFixed(1)}s</span>`;
+}
+
+let clickTimer = null;
+$("words").addEventListener("click", (e) => {
+  const p = e.target.closest("[data-pause]");
+  if (p) {
+    const i = +p.dataset.pause;
+    keep.has(i) ? keep.delete(i) : keep.add(i);
+    markDirty(); renderWords();
+    return;
+  }
+  const chip = e.target.closest("[data-w]");
+  if (!chip) return;
+  // Delay single-click play so a double-click doesn't also play.
+  clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => {
+    const w = words[+chip.dataset.w];
+    playRange(w.start - 0.3, w.end + 0.3);
+  }, 220);
+});
+$("words").addEventListener("dblclick", (e) => {
+  const chip = e.target.closest("[data-w]");
+  if (!chip) return;
+  clearTimeout(clickTimer);
+  openWord(+chip.dataset.w);
+});
+
+function openWord(i) {
+  dlgWord = i;
+  const w = words[i], e = edits[i] || {};
+  $("dlgTitle").textContent = `"${w.text}" at ${fmtTime(w.start)}`;
+  $("dlgInfo").textContent = w.flag ? `Check this: ${w.flag}` : (w.filler ? "Looks like a filler word." : "");
+  $("dlgReplace").value = e.replace !== null && e.replace !== undefined && e.replace !== "" ? e.replace : w.text;
+  $("dlgPron").checked = !!e.fix_pron;
+  $("dlgKeep").checked = keep.has(i);
+  $("wordDialog").showModal();
+  $("dlgReplace").select();
+}
+$("wordForm").onsubmit = () => {
+  const w = words[dlgWord], val = $("dlgReplace").value.trim();
+  const e = {};
+  if (val && val !== w.text) e.replace = val;
+  if ($("dlgPron").checked) e.fix_pron = true;
+  setEdit(dlgWord, e);
+  $("dlgKeep").checked ? keep.add(dlgWord) : keep.delete(dlgWord);
+  renderWords();
+};
+$("dlgRemove").onclick = () => { setEdit(dlgWord, { replace: "" }); $("wordDialog").close(); renderWords(); };
+$("dlgReset").onclick = () => { setEdit(dlgWord, {}); keep.delete(dlgWord); $("wordDialog").close(); renderWords(); };
+$("dlgCancel").onclick = () => $("wordDialog").close();
+
+function setEdit(i, e) {
+  if (e.replace === undefined && !e.fix_pron) delete edits[i];
+  else edits[i] = { replace: e.replace ?? null, fix_pron: !!e.fix_pron };
+  markDirty();
+}
+
+function renderSuggestions() {
+  const open = suggestions.filter((s) => s.state === "open");
+  $("suggestions").innerHTML = open.length ? `<h3>Smart cleanup suggestions</h3>` + open.map((s) => `
+    <div class="suggestion" data-s="${s.id}">
+      <div class="old">${esc(s.original)}</div>
+      <div>${esc(s.suggested)}</div>
+      <div class="actions"><button class="small" data-accept="${s.id}">Accept</button>
+        <button class="small" data-reject="${s.id}">Reject</button></div>
+    </div>`).join("") : "";
+}
+$("suggestions").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-accept]"), r = e.target.closest("[data-reject]");
+  const id = +(a || r || {}).dataset?.[a ? "accept" : "reject"];
+  const s = suggestions.find((x) => x.id === id);
+  if (!s) return;
+  if (a) Object.entries(s.ops).forEach(([i, rep]) => setEdit(+i, { replace: rep }));
+  s.state = a ? "accepted" : "rejected";
+  renderSuggestions(); renderWords();
+});
+
+["r_remove_fillers", ...RULE_KEYS.map((k) => "r_" + k)].forEach((id) =>
+  $(id).addEventListener("change", () => { markDirty(); renderWords(); }));
+$("r_keep_questions").addEventListener("change", markDirty);
+$("natProns").addEventListener("input", markDirty);
+
+function focusWord(i) {
+  const chip = document.querySelector(`[data-w="${i}"]`);
+  if (!chip) return;
+  document.querySelectorAll(".chip.focus").forEach((c) => c.classList.remove("focus"));
+  chip.classList.add("focus");
+  chip.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => openWord(i), 400);
+}
+
+function buildRequest() {
+  return { edits, keep: [...keep], settings: readSettings(), pronunciations: $("natProns").value,
+           undone_cuts: [...undoneCuts], chosen_takes: chosenTakes };
+}
+async function startBuild() {
+  $("buildBtn").disabled = true; $("rebuildBtn").disabled = true; $("exportBtn").disabled = true;
+  if (await post(`/api/job/${jobId}/natural/build`, buildRequest())) { dirty = false; startPolling(); }
+  else { $("buildBtn").disabled = false; syncReportButtons(); }
+}
+$("buildBtn").onclick = startBuild;
+$("rebuildBtn").onclick = startBuild;
+
+// ---- 4a. Quality report
+function markDirty() { dirty = true; syncReportButtons(); }
+function syncReportButtons() {
+  const has = !!job?.report && job.status !== "working";
+  $("rebuildBtn").disabled = !has || !dirty;
+  // Export only after the report is shown, and only if it reflects the current edits.
+  $("exportBtn").disabled = !has || dirty;
+  $("dirtyHint").textContent = has && dirty ? "You changed something since this report. Rebuild to check it before exporting." : "";
+}
+
+function renderReport() {
+  const r = job.report;
+  show("reportCard"); show("resultCard", false);
+  $("reportVideo").src = fileUrl("preview.mp4", `?t=${Date.now()}`);
+  const L = r.loudness, len = r.lengths;
+  const row = (ok, text) => `<div class="${ok ? "ok" : "bad"}">${text}</div>`;
+  const fix = (i) => `<button class="link" data-fix="${i}">Fix</button>`;
+  const patches = r.patches.map((p) => `
+    <div class="patch">
+      <strong>${esc(p.original)}</strong> → <strong>${esc(p.text)}</strong>${p.applied ? "" : ' <span class="bad">not applied</span>'}
+      <div class="hint">window ${p.window}s → ${p.slot}s · speed ${p.tempo}x · length diff ${p.length_diff_pct}% · loudness diff ${p.loud_diff} dB · pitch diff ${p.pitch_diff} semitones</div>
+      ${p.warnings.length ? `<ul class="wlist">${p.warnings.map((w) => `<li>${esc(w)} ${fix(p.word)}</li>`).join("")}</ul>` : `<div class="ok">Looks good</div>`}
+      <div class="pair">
+        <div><span class="hint">Before</span><audio controls preload="none" src="${fileUrl(p.before)}"></audio></div>
+        <div><span class="hint">After</span><audio controls preload="none" src="${fileUrl(p.after, `?t=${Date.now()}`)}"></audio></div>
+      </div>
+      <div class="takes">${p.takes.map((t, k) => `
+        <div class="take"><label><input type="radio" name="take_${esc(p.key)}" data-take="${esc(p.key)}" value="${k}" ${k === (chosenTakes[p.key] ?? p.chosen) ? "checked" : ""}>
+          Take ${k + 1}${k === p.best ? " (auto pick)" : ""}</label>
+          <audio controls preload="none" src="${fileUrl(t.file, `?t=${Date.now()}`)}"></audio>
+          <div class="hint">len ${t.length_diff_pct}% · loud ${t.loud_diff} dB · pitch ${t.pitch_diff} st${t.fits ? "" : " · <strong>doesn't fit</strong>"}</div></div>`).join("")}
+      </div>
+    </div>`).join("") || '<p class="hint">No words were patched.</p>';
+  const cuts = r.cuts.map((c) => `
+    <tr><td>${esc(c.kind)}${c.words ? `: <em>${esc(c.words)}</em>` : ""}</td>
+      <td>${c.gap_before.toFixed(2)}s → ${(c.gap_after ?? 0).toFixed(2)}s</td>
+      <td>${c.dropped ? `<span class="hint">${esc(c.dropped)}</span>` :
+        `<button class="small" data-preview="${c.new_time}" ${c.undone ? "disabled" : ""}>Preview</button>`}</td>
+      <td><label class="check" style="margin:0"><input type="checkbox" data-undo="${esc(c.key)}" ${undoneCuts.has(c.key) || c.undone ? "checked" : ""}> Undo</label></td></tr>`).join("");
+  const skipped = r.skipped.length ? `<details><summary class="hint">${r.skipped.length} pause/filler not cut (why)</summary>
+    <ul class="hint">${r.skipped.map((s) => `<li>${esc(s.kind)}${s.words ? ` "${esc(s.words)}"` : ""}: ${esc(s.reason)}</li>`).join("")}</ul></details>` : "";
+  // Differences next to an edit are warnings; elsewhere they're usually speech-to-text noise.
+  const near = r.mismatches.filter((m) => m.near_edit), far = r.mismatches.filter((m) => !m.near_edit);
+  const item = (m) => `<li>Expected "${esc(m.expected)}", heard "${esc(m.heard)}" ${fix(m.word)}</li>`;
+  const mism = (near.length ? `<ul class="wlist">${near.map(item).join("")}</ul>`
+      : `<div class="ok">Every patched word and cut came through clearly.</div>`) +
+    (far.length ? `<details><summary class="hint">${far.length} other difference(s) away from your edits (usually speech-to-text noise)</summary>
+      <ul class="hint">${far.map(item).join("")}</ul></details>` : "");
+
+  $("report").innerHTML = `
+    <h3>Whole video</h3>
+    <div class="checks">
+      ${row(true, `Length ${r.length_before.toFixed(2)}s → ${r.length_after.toFixed(2)}s`)}
+      ${row(L.ok_loudness, `Integrated loudness ${L.integrated} LUFS (target -16)`)}
+      ${row(L.ok_peak, `True peak ${L.true_peak} dBTP (must be below -1.5)`)}
+      ${row(len.ok, `Video ${len.video}s / audio ${len.audio}s (difference ${len.diff}s, limit 1 frame = ${len.frame}s)`)}
+    </div>
+    <h3>Patched words (${r.patches.length})</h3>${patches}
+    <h3>Cuts (${r.cuts.filter((c) => !c.undone).length})</h3>
+    ${r.cuts.length ? `<table><tr><th>Cut</th><th>Gap before → after</th><th></th><th></th></tr>${cuts}</table>` : '<p class="hint">Nothing to trim.</p>'}
+    ${skipped}
+    <h3>Re-transcription check</h3>${mism}`;
+  syncReportButtons();
+  $("reportCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+$("report").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fix]");
+  if (f) focusWord(+f.dataset.fix);
+  const p = e.target.closest("[data-preview]");
+  if (p) { const v = $("reportVideo"); v.currentTime = Math.max(0, +p.dataset.preview - 1.5); v.play(); }
+});
+$("report").addEventListener("change", (e) => {
+  if (e.target.dataset.undo) {
+    e.target.checked ? undoneCuts.add(e.target.dataset.undo) : undoneCuts.delete(e.target.dataset.undo);
+    markDirty();
+  }
+  if (e.target.dataset.take) { chosenTakes[e.target.dataset.take] = +e.target.value; markDirty(); }
+});
+
+$("exportBtn").onclick = async () => {
+  $("exportBtn").disabled = true; $("rebuildBtn").disabled = true;
+  if (await post(`/api/job/${jobId}/natural/export`)) startPolling();
+  else syncReportButtons();
+};
+
+// ---- Rephrase full transcript
+// Same sentence split as the server (rephrase.py SENTENCE_SPLIT).
+const SPLIT = /(?<=[.!?।])\s+/;
+const sentencesOf = (para) => (para || "").split(SPLIT).map((x) => x.trim()).filter(Boolean);
+let rp = null, rpTimer = null, rpPending = {}, rpStopAt = null, rpShown = false;
+
+function pollRephrase(changed) {
+  if (job.status === "working" || job.status === "queued") {
+    showStatus(job.progress || "Working…");
+    if (rp) syncRpButtons();
+    return;
+  }
+  clearInterval(pollTimer);
+  if (changed || !rp) renderRephrase();
+  if (job.error) showStatus(job.error, "error");
+  else showStatus(job.progress || "Transcript ready. Click Rephrase.", "done");
+}
+
+async function rpRefresh() {
+  const res = await fetch(`/api/job/${jobId}`);
+  if (res.ok) { job = await res.json(); renderRephrase(); }
+}
+
+function renderRephrase() {
+  rp = JSON.parse(JSON.stringify(job.rephrase));
+  ALL_CARDS.forEach((id) => show(id, ["rephraseCard", "voiceCard", "rpVideoCard"].includes(id)));
+  voiceCardFor(true);
+  $("rpMeta").textContent = `${job.video_name} · ${langName(job.settings.language)} · ${rp.raw.length} paragraphs`;
+  $("rpRows").innerHTML = rp.raw.map((_, p) => `
+    <div class="rp-row">
+      <textarea data-o="${p}" aria-label="Original paragraph ${p + 1}">${esc(rp.original[p])}</textarea>
+      <div>
+        <textarea data-r="${p}" aria-label="Rephrased paragraph ${p + 1}" placeholder="Click Rephrase, or type your own">${esc(rp.rephrased[p])}</textarea>
+        <div id="rpFlag${p}"></div>
+        <div class="rp-sents" id="rpS${p}"></div>
+      </div>
+    </div>`).join("");
+  syncVoice();
+  $("rpNotes").innerHTML = (rp.notes || []).map((n) => `<div class="flagline">${esc(n)}</div>`).join("");
+  renderRpFlags(); renderRpSentences(); renderRpCounts(); renderVersions(); renderRpAudio(); renderRpVideo();
+  syncRpButtons();
+  if (!rpShown) { rpShown = true; $("rephraseCard").scrollIntoView({ behavior: "smooth", block: "start" }); }
+}
+
+function renderRpFlags() {
+  rp.raw.forEach((_, p) => {
+    const f = (rp.flags || {})[p];
+    if (!f) return ($("rpFlag" + p).innerHTML = "");
+    const lost = f.lost.length ? ` Missing in the rewrite: ${f.lost.map((t) => `<mark>${esc(t)}</mark>`).join(" ")}.` : "";
+    const added = f.invented.length ? ` Added by the rewrite: ${f.invented.map((t) => `<mark>${esc(t)}</mark>`).join(" ")}.` : "";
+    $("rpFlag" + p).innerHTML = `<div class="flagline">${esc(f.message)}${lost}${added}</div>`;
+  });
+}
+
+function renderRpCounts() {
+  const count = (list) => list.join(" ").split(/\s+/).filter(Boolean).length;
+  const o = count(rp.original), r = count(rp.rephrased);
+  $("rpCounts").textContent = r && o ? `${r} words (your original: ${o}, ${r >= o ? "+" : ""}${Math.round((r / o - 1) * 100)}%)` : "";
+}
+
+// The key the server caches audio under (rephrase.py voice_key).
+function voiceKey(v) {
+  const lang = job.settings.language, pace = Number(v.pace).toFixed(2);
+  return v.type === "stock" ? `stock|${v.model}|${v.speaker}|${pace}|${lang}` : `clone|${pace}|${lang}`;
+}
+function generated() {
+  return rp.audio ? new Map(rp.audio.sentences.map((x) => [x.text, x])) : null;
+}
+function changedSentences() {
+  const gen = generated();
+  if (!gen) return [];
+  return rp.rephrased.flatMap(sentencesOf).filter((x) => !gen.has(x));
+}
+
+function renderRpSentences(only) {
+  const gen = generated();
+  rp.rephrased.forEach((para, p) => {
+    if (only !== undefined && p !== only) return;
+    $("rpS" + p).innerHTML = !gen ? "" : sentencesOf(para).map((x) => {
+      const g = gen.get(x);
+      return `<div class="rp-sent${g ? "" : " changed"}">
+        ${g ? `<button class="small" data-play="${g.start}" data-end="${g.end}" title="Play this sentence">▶</button>`
+            : `<span class="badge">changed</span>`}
+        <span class="txt">${esc(x)}</span>
+        <button class="small" data-regen="${esc(x)}" title="Make a new take of this sentence">Regenerate</button>
+      </div>`;
+    }).join("");
+  });
+  syncRpButtons();
+}
+
+function syncRpButtons() {
+  if (!rp) return;
+  const busy = job.status === "working" || job.status === "queued";
+  const has = rp.rephrased.some((x) => x.trim());
+  $("rpRun").textContent = has ? "Rephrase from my edited original" : "Rephrase";
+  $("rpRun").disabled = busy;
+  ["rpAgain", "rpCasual", "rpPro", "rpShorter"].forEach((id) => ($(id).disabled = busy || !has));
+  $("rpReset").disabled = busy;
+  $("rpGenerate").disabled = busy || !has;
+  const n = changedSentences().length;
+  show("rpRegenChanged", !!rp.audio);
+  $("rpRegenChanged").textContent = `Regenerate changed sentences (${n})`;
+  $("rpRegenChanged").disabled = busy || !n;
+  $("rpMakeVideo").disabled = busy || !rp.audio;
+  document.querySelectorAll("#rpRows textarea").forEach((t) => (t.readOnly = busy));
+  document.querySelectorAll("[data-regen], [data-restore]").forEach((b) => (b.disabled = busy));
+  const voiceChanged = rp.audio && rp.audio.vkey !== voiceKey(currentVoice());
+  $("rpVoiceHint").textContent = voiceChanged
+    ? "The voice settings differ from the current audio. Generate audio to remake every sentence with them." : "";
+  show("rpVoiceHint", !!voiceChanged);
+}
+
+// Autosave: both panels, shortly after you stop typing.
+$("rpRows").addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.dataset.o !== undefined) { rp.original[+t.dataset.o] = t.value; rpPending.original = true; }
+  else if (t.dataset.r !== undefined) {
+    rp.rephrased[+t.dataset.r] = t.value; rpPending.rephrased = true;
+    renderRpSentences(+t.dataset.r);
+  } else return;
+  renderRpCounts();
+  $("rpSaved").textContent = "Saving…";
+  clearTimeout(rpTimer);
+  rpTimer = setTimeout(rpSave, 700);
+});
+function rpBody() {
+  const body = {};
+  if (rpPending.original) body.original = rp.original;
+  if (rpPending.rephrased) body.rephrased = rp.rephrased;
+  rpPending = {};
+  return body;
+}
+async function rpSave() {
+  clearTimeout(rpTimer);
+  const body = rpBody();
+  if (!Object.keys(body).length) return true;
+  try {
+    const res = await fetch(`/api/job/${jobId}/rephrase/save`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Save failed (${res.status})`);
+    rp.versions = data.versions;
+    renderVersions();
+    $("rpSaved").textContent = `Saved at ${new Date().toLocaleTimeString()}`;
+    return true;
+  } catch (err) {
+    $("rpSaved").textContent = `Not saved: ${err.message}`;
+    return false;
+  }
+}
+// Don't lose the last keystrokes if the tab is closed during the save delay.
+window.addEventListener("pagehide", () => {
+  if (!rp || !jobId) return;
+  const body = rpBody();
+  if (Object.keys(body).length)
+    navigator.sendBeacon(`/api/job/${jobId}/rephrase/save`, new Blob([JSON.stringify(body)], { type: "application/json" }));
+});
+
+async function rpAction(action) {
+  if (!(await rpSave())) return;
+  if (await post(`/api/job/${jobId}/rephrase/run`, { action })) startPolling();
+}
+$("rpRun").onclick = () => rpAction("rephrase");
+$("rpAgain").onclick = () => rpAction("again");
+$("rpCasual").onclick = () => rpAction("casual");
+$("rpPro").onclick = () => rpAction("professional");
+$("rpShorter").onclick = () => rpAction("shorter");
+$("rpReset").onclick = async () => {
+  if (!confirm("Reset the original to the transcript as it was first heard? Your edits to the left side will be lost. The rephrased side is kept.")) return;
+  await rpSave();
+  if (await post(`/api/job/${jobId}/rephrase/reset_original`)) await rpRefresh();
+};
+
+function renderVersions() {
+  $("rpVersionsSummary").textContent = `Version history (${rp.versions.length} of the last 10)`;
+  $("rpVersionList").innerHTML = rp.versions.length ? rp.versions.map((v) => `
+    <div class="ver"><span class="hint">${esc(new Date(v.ts * 1000).toLocaleString())}</span>
+      <strong>${esc(v.label)}</strong>
+      <button class="small" data-preview-v="${esc(v.id)}">Preview</button>
+      <button class="small" data-restore="${esc(v.id)}">Restore</button></div>`).join("")
+    : '<p class="hint">No versions yet. Each rephrase, tone change and burst of manual edits is saved here.</p>';
+}
+$("rpVersionList").addEventListener("click", async (e) => {
+  const pv = e.target.closest("[data-preview-v]"), rs = e.target.closest("[data-restore]");
+  if (pv) {
+    const v = rp.versions.find((x) => x.id === pv.dataset.previewV);
+    $("rpPreview").textContent = v ? v.text.filter((x) => x.trim()).join("\n\n") : "";
+    show("rpPreview", !!v);
+  }
+  if (rs) {
+    await rpSave();
+    if (await post(`/api/job/${jobId}/rephrase/restore`, { version_id: rs.dataset.restore })) {
+      await rpRefresh();
+      showStatus("Version restored. Newer versions are still in the history.", "done");
+    }
+  }
+});
+
+// ---- Rephrase audio
+async function rpAudio(force) {
+  const voice = currentVoice();
+  if (voice.type === "stock" && !voice.speaker) return showStatus("Choose a speaker first.", "error");
+  if (!(await rpSave())) return;
+  if (await post(`/api/job/${jobId}/rephrase/audio`, { voice, force })) startPolling();
+}
+$("rpGenerate").onclick = () => rpAudio([]);
+// Changed sentences have new text, so they aren't in the cache: a normal run remakes only those.
+$("rpRegenChanged").onclick = () => rpAudio([]);
+$("rpRows").addEventListener("click", (e) => {
+  const pl = e.target.closest("[data-play]"), rg = e.target.closest("[data-regen]");
+  if (pl && $("rpPlayer")) {
+    const a = $("rpPlayer");
+    a.currentTime = +pl.dataset.play;
+    rpStopAt = +pl.dataset.end;
+    a.play();
+  }
+  if (rg) rpAudio([rg.dataset.regen]);
+});
+
+function renderRpAudio() {
+  const a = rp.audio;
+  if (!a) return ($("rpAudioResult").innerHTML = "");
+  const t = Date.now();
+  const dl = (name, label) => `<a href="${fileUrl(name, "?download=1")}">${label}</a>`;
+  $("rpAudioResult").innerHTML = `
+    <audio id="rpPlayer" controls preload="metadata" src="${fileUrl("rephrased.wav", `?t=${t}`)}"></audio>
+    <div class="checks" style="margin-top:10px">
+      <div class="ok">${a.sentences.length} sentences, ${a.duration.toFixed(1)} s (last run: ${a.made} new, ${a.sentences.length - a.made} reused)</div>
+      <div class="${a.loudness > -17 && a.loudness < -15 ? "ok" : "bad"}">Loudness ${a.loudness} LUFS (target -16)</div>
+      <div class="${a.true_peak < -1.5 ? "ok" : "bad"}">True peak ${a.true_peak} dBTP (must be below -1.5)</div>
+    </div>
+    <div class="downloads">${dl("rephrased.mp3", "Download .mp3")}${dl("rephrased.wav", "Download .wav")}
+      ${dl("rephrased.txt", "Download script (.txt)")}${dl("rephrased.srt", "Download captions (.srt)")}</div>`;
+  $("rpPlayer").addEventListener("timeupdate", (e) => {
+    if (rpStopAt !== null && e.target.currentTime >= rpStopAt) { e.target.pause(); rpStopAt = null; }
+  });
+}
+
+// ---- Rephrase video
+function rpKind() { return document.querySelector("input[name=rpKind]:checked").value; }
+function syncRpKind() { show("rpLipWarn", rpKind() === "voiceover"); show("rpOrientBox", rpKind() === "captions"); }
+document.querySelectorAll("input[name=rpKind]").forEach((r) => (r.onchange = syncRpKind));
+$("rpMakeVideo").onclick = async () => {
+  if (await post(`/api/job/${jobId}/rephrase/video`, { kind: rpKind(), orientation: $("rpOrient").value })) startPolling();
+};
+function renderRpVideo() {
+  const v = rp.video;
+  if (!v || !rp.audio) return ($("rpVideoResult").innerHTML = "");
+  const dl = (name, label) => `<a href="${fileUrl(name, "?download=1")}">${label}</a>`;
+  $("rpVideoResult").innerHTML = `<h3>${v.kind === "voiceover" ? "Voiceover on your video" : "Audio + captions"}</h3>
+    <video controls src="${fileUrl(v.file, `?t=${Date.now()}`)}" style="max-height:70vh"></video>
+    <div class="downloads">${dl(v.file, "Download video")}${dl("rephrased.srt", "Download captions (.srt)")}</div>`;
+}
+
+// ---- Result
+function renderResult() {
+  const o = job.outputs || {}, stamp = Date.now(); // bust the cache when re-generating
+  const dl = (name, label) => name ? `<a href="${fileUrl(name, "?download=1")}">${label}</a>` : "";
+  const links = [
+    dl(o.video, "Download video"),
+    dl(o.srt, "Download subtitles (.srt)"),
+    dl(o.wav, `Download ${o.srt ? "voice" : "clean audio"} (.wav)`),
+    dl(o.edits, "Download edit list (.json)"),
+  ].join("");
+  $("result").innerHTML = `<video controls src="${fileUrl(o.video, `?t=${stamp}`)}"></video><div class="downloads">${links}</div>`;
+  $("resultStep").textContent = job.settings.mode === "natural" ? "5" : "4";
+  show("resultCard");
+  $("resultCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+syncMode();
+syncRpKind();
+const hashJob = (location.hash.match(/job=([0-9a-f]{32})/) || [])[1];
+if (hashJob) openJob(hashJob);
+else if (localStorage.getItem("lastJob")) show("resumeBox");
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# secrets and local state
+.env
+.pronunciation_dict_id
+jobs/
+voices/
+__pycache__/
+*.pyc
+.vscode/
+
+# video and audio files
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.mkv
+*.webm
+*.m4a
+*.aac
+*.opus
+*.flac

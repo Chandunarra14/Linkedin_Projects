@@ -1,0 +1,2 @@
+flask>=3.0
+sarvamai>=0.1.50
