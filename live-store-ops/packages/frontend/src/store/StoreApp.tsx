@@ -129,7 +129,7 @@ export function StoreApp() {
             <span>Click <b>Restocked</b>. The shelf fills and lost sales drop at the top.</span>
           </li>
           <li>
-            <span>Switch to <b>Associate ({ACCESS.users.find((u) => u.role === 'associate')?.displayName ?? 'Priya'})</b> to see what staff see on their phone.</span>
+            <span>Switch to <b>Associate ({ACCESS.users.find((u) => u.role === 'associate')?.displayName ?? 'Emily'})</b> to see what staff see on their phone.</span>
           </li>
         </ol>
 

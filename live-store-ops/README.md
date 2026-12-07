@@ -133,7 +133,7 @@ The current deployment:
 
 ```json
 { "email": "someone@yourdomain.com", "displayName": "Sam", "role": "manager" }
-{ "email": "priya@yourdomain.com",   "displayName": "Priya", "role": "associate" }
+{ "email": "emily@yourdomain.com",   "displayName": "Emily", "role": "associate" }
 ```
 
 It is used in two places:

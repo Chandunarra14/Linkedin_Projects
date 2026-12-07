@@ -3,7 +3,7 @@
   "storeName": "Northside Market #12",
   "users": [
     { "email": "you@contoso.com", "displayName": "Your name", "role": "manager" },
-    { "email": "priya@example.com", "displayName": "Priya", "role": "associate" },
+    { "email": "emily@example.com", "displayName": "Emily", "role": "associate" },
     { "email": "marcus@example.com", "displayName": "Marcus", "role": "associate" },
     { "email": "dee@example.com", "displayName": "Dee", "role": "associate" },
     { "email": "tomas@example.com", "displayName": "Tomás", "role": "associate" }

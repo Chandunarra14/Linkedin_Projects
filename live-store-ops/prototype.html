@@ -106,14 +106,14 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--ink);outline-o
 <ol class="try" aria-label="Try it in 30 seconds">
   <li><span>Click the top item in <b>Fix first</b>. The store flies to that empty shelf.</span></li>
   <li><span>Click <b>Restocked</b>. The shelf fills and lost sales drop at the top.</span></li>
-  <li><span>Switch to <b>Associate (Priya)</b> to see what staff see on their phone.</span></li>
+  <li><span>Switch to <b>Associate (Emily)</b> to see what staff see on their phone.</span></li>
 </ol>
 <section class="app" aria-label="Shelf Ops app prototype">
   <div class="bar">
     <b>Northside Market #12 · Floor</b>
     <div class="seg" role="group" aria-label="View as">
       <button id="roleMgr" aria-pressed="true">Store manager</button>
-      <button id="roleAssoc" aria-pressed="false">Associate (Priya)</button>
+      <button id="roleAssoc" aria-pressed="false">Associate (Emily)</button>
     </div>
   </div>
   <div class="kpis" id="kpis"></div>
@@ -261,7 +261,7 @@ function makeSlots() {
 const status = s => s.phantom ? "phantom" : s.on === 0 ? "oos" : (s.on / Math.max(s.avg, .01) < 1.5 || s.on / s.cap < .2) ? "low" : "ok";
 const risk = s => { const st = status(s); return st === "oos" || st === "phantom" ? s.avg * s.price : st === "low" ? s.avg * s.price * .5 : 0; };
 const ST = { oos: "Empty", low: "Running low", phantom: "Needs a check", ok: "Stocked", order: "Ordered from warehouse" };
-const PEOPLE = ["Priya", "Marcus", "Dee", "Tomás"];
+const PEOPLE = ["Emily", "Marcus", "Dee", "Tomás"];
 
 let slots, tasks, tid, done, won = 0, mode = "status", tab = "queue", role = "mgr", sel = [], planned = new Set();
 function resetState() {
@@ -524,8 +524,8 @@ function renderUI() {
     pane.innerHTML = `<p class="sub">${open.length} fixes, most expensive first. Click one to see the shelf.</p>` +
       open.slice(0, 40).map(t => taskCard(t)).join("") + (rest.length ? `<p class="sub" style="margin-top:14px">Just fixed</p>` + rest.map(t => taskCard(t)).join("") : "");
   } else if (tab === "mine") {
-    const mine = tasks.filter(t => t.state === "open" && t.who === "Priya").sort((a, b) => slots[a.slot].aisle - slots[b.slot].aisle || slots[a.slot].bay - slots[b.slot].bay);
-    pane.innerHTML = `<p class="sub">Priya's list on her phone, in the order she walks the store.</p>` +
+    const mine = tasks.filter(t => t.state === "open" && t.who === "Emily").sort((a, b) => slots[a.slot].aisle - slots[b.slot].aisle || slots[a.slot].bay - slots[b.slot].bay);
+    pane.innerHTML = `<p class="sub">Emily's list on her phone, in the order she walks the store.</p>` +
       (mine.length ? mine.map(t => taskCard(t, true)).join("") : `<p class="empty">All done. New fixes show up here when the manager assigns them.</p>`);
   } else if (tab === "shelf") {
     pane.innerHTML = sel.length === 1 ? shelfDetail(slots[sel[0]]) : `<p class="empty">Click any shelf in the store to see what's on it and what to do.</p>`;

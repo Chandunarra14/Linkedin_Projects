@@ -13,7 +13,7 @@ vi.mock('@/hooks/auth.context', () => ({
 // ---- fake database, built from the same synthetic generator ----
 const USERS: AppUserRecord[] = [
   { id: 'u1', email: 'manager@example.com', displayName: 'Morgan', role: 'manager' },
-  { id: 'u2', email: 'priya@example.com', displayName: 'Priya', role: 'associate' },
+  { id: 'u2', email: 'emily@example.com', displayName: 'Emily', role: 'associate' },
   { id: 'u3', email: 'marcus@example.com', displayName: 'Marcus', role: 'associate' },
 ];
 function fakeStore(): StoreData {
@@ -24,7 +24,7 @@ function fakeStore(): StoreData {
     shelfId: t.code,
     type: t.type,
     status: 'open',
-    assignee: k < 9 ? ['priya@example.com', 'marcus@example.com'][k % 2] : null,
+    assignee: k < 9 ? ['emily@example.com', 'marcus@example.com'][k % 2] : null,
     createdBy: 'manager@example.com',
     createdAt: new Date(),
     closedAt: null,
@@ -109,14 +109,21 @@ describe('Live Store & Warehouse Ops', () => {
     await waitFor(() => expect(calls.planSwap).toHaveBeenCalledTimes(1));
   });
 
+  it("lets a manager preview Emily's list", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Associate (Emily)' }));
+    expect(await screen.findByText("Emily's list on their phone, in the order they walk the store.")).toBeInTheDocument();
+    expect(screen.queryByText(/Priya/)).not.toBeInTheDocument();
+  });
+
   it('gives a signed-in associate only their list, in walking order, with big buttons', async () => {
-    signedInEmail = 'priya@example.com';
-    // The server only returns Priya's tasks to Priya.
-    db.tasks = db.tasks.filter((t) => t.assignee === 'priya@example.com');
+    signedInEmail = 'emily@example.com';
+    // The server only returns Emily's tasks to Emily.
+    db.tasks = db.tasks.filter((t) => t.assignee === 'emily@example.com');
     render(<App />);
     await screen.findByText('Your list, in the order you walk the store.');
     expect(screen.queryByRole('tab', { name: 'Fix first' })).not.toBeInTheDocument();
-    expect(screen.getByText('Priya · Associate')).toBeInTheDocument();
+    expect(screen.getByText('Emily · Associate')).toBeInTheDocument();
     const cards = [...document.querySelectorAll('.pane .q')];
     expect(cards).toHaveLength(db.tasks.length);
     const aisles = cards.map((c) => Number(c.textContent!.match(/Aisle (\d+)/)![1]));
